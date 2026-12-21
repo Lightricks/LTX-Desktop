@@ -1,0 +1,40 @@
+.labelGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xxs);
+}
+
+.hint {
+  color: var(--semantic-fg-tertiary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-md);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+// Holds the tooltip of the disabled Add voice, and lays the button out as the enabled one.
+.disabledVoiceButton {
+  display: flex;
+  flex-direction: column;
+}
+
+.voicePanel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-xs);
+  min-width: 0;
+
+  > button {
+    align-self: flex-start;
+  }
+}

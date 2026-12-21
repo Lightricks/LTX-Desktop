@@ -166,7 +166,7 @@ describe('home feature sections', () => {
             'refine-details',
           ],
         ],
-        ['Marketing', ['ingredients']],
+        ['Marketing', ['ingredients', 'multi-subject-reference']],
       ],
     )
   })

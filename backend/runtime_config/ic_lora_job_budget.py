@@ -161,6 +161,23 @@ _HALF_RES_REF_TOKEN_FACTOR: Final = 1.25
 _IC_LORA_HALF_RES_INTERCEPT_GIB: Final = 5.20
 _IC_LORA_HALF_RES_GIB_PER_SEQ_TOKEN: Final = 2.00e-4
 
+# Windows Multiple Subject Reference line (``price_msr_job``). The sequence counts the output
+# and all five reference clips at the stage-2 canvas: the references are clean tokens in the
+# same attention pass. Pricing only the output counts half the tokens at 1080p 8 s and asks
+# 12.5 GiB for a run that reserves 21.8 GiB. MSR needs its own line because it streams its denoise and
+# tiles its decode to the free memory: on the generic IC-LoRA line every 1080p run looked over
+# budget on a 32 GB card. Voice clips are not charged (a few hundred audio tokens). Fit,
+# measured runs, voice comparison and refit: docs/hardware-budgets.md, "Multiple Subject
+# Reference — Windows".
+_MSR_RESERVED_INTERCEPT_GIB = 3.10
+_MSR_RESERVED_GIB_PER_SEQ_TOKEN = 1.84e-4
+# 1920x1088 at 241 frames with five reference clips: the largest measured MSR run.
+_MSR_PRICED_MAX_SEQ = 114_240
+
+
+def _windows_msr_required_gib(seq: float) -> float:
+    return max(_IC_LORA_FLOOR_GIB, _MSR_RESERVED_INTERCEPT_GIB + _MSR_RESERVED_GIB_PER_SEQ_TOKEN * seq)
+
 
 def _windows_iclora_required_gib(seq: float) -> float:
     return max(
@@ -764,6 +781,40 @@ def _price_ic_lora_carry(
     return first
 
 
+def price_msr_job(
+    stage1_width: int,
+    stage1_height: int,
+    frames: int,
+    *,
+    reference_clips: int,
+    reference_clip_frames: int,
+    job_filter: LocalJobFilter,
+    ic_lora_id: str,
+) -> PricedJob:
+    """A Multiple Subject Reference run: one unchunked two-stage pass, LoRA in both stages.
+
+    The pipeline appends ``reference_clips`` clips of ``reference_clip_frames`` pixel frames at
+    the stage-2 canvas, not a copy of the output, and it never chunks. The evidence tag reads
+    the output shape, as for the other two-stage jobs.
+    """
+    token_width, token_height = heavy_pass_size(
+        IcLoraStageMode.STAGE_2_LORA, stage1_width, stage1_height
+    )
+    return _price_ic_lora_window(
+        stage1_width,
+        stage1_height,
+        frames,
+        window=None,
+        stage_mode=IcLoraStageMode.STAGE_2_LORA,
+        job_filter=job_filter,
+        ic_lora_id=ic_lora_id,
+        stills=0,
+        tiling=None,
+        reference_tokens=reference_clips
+        * video_tokens(token_height, token_width, reference_clip_frames),
+    )
+
+
 def _price_ic_lora_window(
     stage1_width: int,
     stage1_height: int,
@@ -776,8 +827,12 @@ def _price_ic_lora_window(
     stills: int,
     tiling: IcLoraTiling | None,
     refusal: AdaptiveRefusal | None = None,
+    reference_tokens: float = 0.0,
 ) -> PricedJob:
     """Hard walls, the route's curve, then the evidence tag on this window.
+
+    ``reference_tokens`` is set by ``price_msr_job`` only. It replaces the reference copy of the
+    output with fixed reference clips of that many tokens.
 
     ``stills`` is the number of reference stills. Each adds one latent frame of tokens to
     each window, so a chunked job pays for it once per window.
@@ -841,15 +896,18 @@ def _price_ic_lora_window(
         )
         else None
     )
-    seq = _heaviest_pass_tokens(
-        stage_mode,
-        stage1_width,
-        stage1_height,
-        window_frames,
-        stills,
-        priced_tiling,
-        ic_lora_id=ic_lora_id,
-    )
+    if reference_tokens == 0.0:
+        seq = _heaviest_pass_tokens(
+            stage_mode,
+            stage1_width,
+            stage1_height,
+            window_frames,
+            stills,
+            priced_tiling,
+            ic_lora_id=ic_lora_id,
+        )
+    else:
+        seq = video_tokens(token_height, token_width, window_frames) + reference_tokens
     full_gib = estimated_giB("full_models_loading", seq)
     stream_gib = estimated_giB("streaming_models_loading", seq)
 
@@ -863,11 +921,15 @@ def _price_ic_lora_window(
         ic_lora_id=ic_lora_id,
     ):
         evidence = Extrapolated(basis="high_res_cell")
-    elif two_stage_exceeds_priced(
-        stage_mode=stage_mode,
-        stage1_width=stage1_width,
-        stage1_height=stage1_height,
-        frames=window_frames,
+    elif (
+        seq > _MSR_PRICED_MAX_SEQ
+        if reference_tokens != 0.0 and route == "windows_measured"
+        else two_stage_exceeds_priced(
+            stage_mode=stage_mode,
+            stage1_width=stage1_width,
+            stage1_height=stage1_height,
+            frames=window_frames,
+        )
     ):
         evidence = Extrapolated(basis="two_stage_range")
     elif (
@@ -911,6 +973,7 @@ def _price_ic_lora_window(
                 canvas_px=token_width * token_height,
                 windows=windows,
                 tiles=spatial_tile_count(stage1_width, stage1_height, tiling),
+                reference_tokens=reference_tokens,
             ),
             job_filter=job_filter,
         )
@@ -935,7 +998,9 @@ def _price_ic_lora_window(
         return priced(IcLoraJobReject(reason=refusal, seq=seq, full_gib=full_gib, stream_gib=stream_gib))
 
     if route == "windows_measured":
-        if high_res_tiled and seq <= _WINDOWS_TILED_DECODE_MAX_TILE_SEQ:
+        if reference_tokens != 0.0:
+            required_gib = _windows_msr_required_gib(seq)
+        elif high_res_tiled and seq <= _WINDOWS_TILED_DECODE_MAX_TILE_SEQ:
             required_gib = _windows_tiled_canvas_decode_gib(
                 stage1_width,
                 stage1_height,

@@ -4,6 +4,7 @@ import { Badge } from "@ds/Badge/Badge";
 import { Button } from "@ds/Button/Button";
 import { Flex } from "@ds/layout/Flex/Flex";
 import { Text } from "@ds/Text/Text";
+import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
 import { Check, Copy } from "lucide-react";
 
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
@@ -11,7 +12,7 @@ import { formatRelativeTime } from "../../../lib/formatRelativeTime";
 import {
   type Generation,
 } from "../../../lib/resultsFeedModel";
-import { generationPresentation } from "../../../lib/generationPresentation.ts";
+import { generationDescriptions, generationPresentation } from "../../../lib/generationPresentation.ts";
 import { useGenerationNegativePrompt } from "../../../hooks/useGenerationNegativePrompt.ts";
 import styles from "./ResultMetaBar.module.scss";
 
@@ -55,8 +56,39 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
   );
 }
 
+/** Native-delay hover: the same wait as the browser's own title tooltip. */
+const PROMPT_TOOLTIP_DELAY_MS = 500;
+
+/**
+ * The prompt on one line, cut with an ellipsis; hover shows all of it. Not the native title:
+ * Chromium cuts a long one short, and a prompt with its descriptions is long. Styled like the
+ * native one, it scrolls, and it stays open while the pointer is on it.
+ */
+function PromptText({ prompt }: { prompt: string }) {
+  return (
+    <BaseTooltip.Root>
+      <BaseTooltip.Trigger
+        delay={PROMPT_TOOLTIP_DELAY_MS}
+        render={
+          <Text as="span" variant="body" size="md" shouldTruncate className={styles.prompt}>
+            {prompt}
+          </Text>
+        }
+      />
+      <BaseTooltip.Portal>
+        <BaseTooltip.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8} className={styles.promptTooltipPositioner}>
+          <BaseTooltip.Popup className={styles.promptTooltip}>{prompt}</BaseTooltip.Popup>
+        </BaseTooltip.Positioner>
+      </BaseTooltip.Portal>
+    </BaseTooltip.Root>
+  );
+}
+
 export function ResultMetaBar({ generation }: { generation: Generation }) {
-  const { prompt, badges } = generationPresentation(generation);
+  const { prompt: script, badges } = generationPresentation(generation);
+  // The model reads the descriptions first, then the script: one prompt, in that order.
+  const descriptions = generationDescriptions(generation);
+  const prompt = descriptions && script ? `${descriptions}\n\n${script}` : script;
   const timeAgo = formatRelativeTime(generation.created_at);
   const negativePromptLine = useGenerationNegativePrompt(generation);
 
@@ -73,18 +105,7 @@ export function ResultMetaBar({ generation }: { generation: Generation }) {
     >
       <Flex direction="row" gap="md" align="center" className={styles.left}>
         <Flex direction="row" gap="md" align="center" className={styles.promptGroup}>
-          {prompt ? (
-            <Text
-              as="span"
-              variant="body"
-              size="md"
-              shouldTruncate
-              title={prompt}
-              className={styles.prompt}
-            >
-              {prompt}
-            </Text>
-          ) : null}
+          {prompt ? <PromptText prompt={prompt} /> : null}
           {prompt ? <CopyPromptButton prompt={prompt} /> : null}
           {badges.length > 0 ? (
             <Flex gap="xs" align="center" className={styles.badges}>

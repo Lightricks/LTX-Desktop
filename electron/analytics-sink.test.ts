@@ -59,6 +59,18 @@ describe('analytics sink', () => {
         eventName: 'generate_started',
         extraDetails: { generation_id: 'generation-1' },
       }])
+
+      // The backend must not be able to send editor events.
+      const editorEvent = await fetch(sink.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sink.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ eventName: 'editor_session_ended', extraDetails: {} }),
+      })
+      assert.equal(editorEvent.status, 400)
+      assert.equal(forwarded.length, 1)
     } finally {
       await sink.close()
     }

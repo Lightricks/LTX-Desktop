@@ -11,27 +11,35 @@ Encode size matches ltxv-api tia2v: VAE-align the stage canvas to
 ``downscale``. Tiling is decided on the post-downscale tensor.
 
 Stills at a negative ``frame_idx`` (``REFERENCE_STILL_FRAME_IDX``, -1 for Layout To Render) are 1-frame IC-LoRA
-reference tokens. Upstream rejects a negative index and would drop it. They are
-appended after the reference video, as ``[target | video ref | still]``.
+reference tokens: upstream out-of-clip image guides. Every chunk gets the still
+(``ctx.out_of_clip_guides``, which Desktop sets to ``PER_CHUNK``). They are appended
+after the reference video, as ``[target | video ref | still]``.
+
+``sampler="euler_ancestral"`` samples every stage with ancestral Euler (see ``ancestral_stage``).
+Source audio is made stereo before the audio VAE encode, as the A2V pipeline does.
 """
 
 from __future__ import annotations
 
 import logging
-
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 from ltx_core.conditioning import ConditioningItem
 from ltx_core.model.video_vae import TileSizeConfig, VideoEncoder
-from ltx_core.types import VIDEO_SCALE_FACTORS
+from ltx_core.types import VIDEO_SCALE_FACTORS, Audio
 from ltx_pipelines.chunks import Chunk, MakeVideoConditionings, SequentialVideoFrameSource
 from ltx_pipelines.ic_lora import ICLoraPipeline, ICLoraStageConfig, _ICLoraRunContext  # pyright: ignore[reportPrivateUsage]
-from ltx_pipelines.utils.helpers import image_conditionings
+from ltx_pipelines.utils.media_io import AudioInput
 from ltx_pipelines.utils.types import PipelineOutput
 
-from inference.types import REFERENCE_STILL_FRAME_IDX
+from inference.audio_channels import stereo_waveform
+from inference.types import REFERENCE_STILL_FRAME_IDX, IcLoraSampler
 from inference.fast_video_pipeline.nag_config import NagConfig
 from inference.fast_video_pipeline.nag_distilled import NagDistilledMixin
+from inference.ic_lora_pipeline.ancestral_stage import AncestralStage, ancestral_stage_loops
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +83,42 @@ def encode_tiling_for_canvas(
 
 
 class TiledICLoraPipeline(NagDistilledMixin[_ICLoraRunContext], ICLoraPipeline):
-    def __call__(self, *args: Any, nag: NagConfig | None = None, **kwargs: Any) -> PipelineOutput:
-        with self._nag_request(nag):
+    _sampler_pending: IcLoraSampler = "euler"
+
+    def __call__(
+        self,
+        *args: Any,
+        nag: NagConfig | None = None,
+        sampler: IcLoraSampler = "euler",
+        **kwargs: Any,
+    ) -> PipelineOutput:
+        with self._nag_request(nag), self._sampler_request(sampler):
             return super().__call__(*args, **kwargs)
+
+    @contextmanager
+    def _sampler_request(self, sampler: IcLoraSampler) -> Iterator[None]:
+        previous = self._sampler_pending
+        self._sampler_pending = sampler
+        try:
+            yield
+        finally:
+            self._sampler_pending = previous
+
+    def stream_chunks(self, *args: Any, sampler: IcLoraSampler | None = None, **kwargs: Any) -> Any:
+        """Upstream ``stream_chunks``. An ancestral run swaps the stage only while the stream is built."""
+        if (self._sampler_pending if sampler is None else sampler) == "euler":
+            return super().stream_chunks(*args, **kwargs)
+        stage = self._diffusion_stage
+        self._diffusion_stage = AncestralStage.from_stage(stage, ancestral_stage_loops(kwargs["seed"], self.dtype))
+        try:
+            return super().stream_chunks(*args, **kwargs)
+        finally:
+            self._diffusion_stage = stage
+
+    def _decode_source_audio(self, audio: AudioInput, *, duration: float) -> Audio:
+        """Upstream keeps the file's channel count. The audio VAE takes stereo only."""
+        source = super()._decode_source_audio(audio, duration=duration)
+        return replace(source, waveform=stereo_waveform(source.waveform))
 
     def _video_conditionings(
         self,
@@ -116,8 +157,6 @@ class TiledICLoraPipeline(NagDistilledMixin[_ICLoraRunContext], ICLoraPipeline):
                 return []
             height = int(chunk.video.shape[-2]) * VIDEO_SCALE_FACTORS.height
             width = int(chunk.video.shape[-1]) * VIDEO_SCALE_FACTORS.width
-            dtype = chunk.video.dtype
-            device = chunk.video.device
             count = chunk.layout.pixel_frames
             downscale = self.reference_downscale_factor
             encode_tiling = encode_tiling_for_canvas(height, width, count, downscale)
@@ -135,6 +174,7 @@ class TiledICLoraPipeline(NagDistilledMixin[_ICLoraRunContext], ICLoraPipeline):
                     *image_conditionings_for_chunk(
                         chunk,
                         images=frame_images,
+                        num_frames=ctx.num_frames,
                         video_encoder=enc,
                     ),
                     *reference_video_conditionings_for_chunk(
@@ -152,13 +192,12 @@ class TiledICLoraPipeline(NagDistilledMixin[_ICLoraRunContext], ICLoraPipeline):
                     # A still at a negative index is an ImageGuide, so it becomes a
                     # VideoConditionByKeyframeIndex. Its time offset puts a -1 still at
                     # [-1, 0) / fps, as a 1-frame token.
-                    *image_conditionings(
+                    *image_conditionings_for_chunk(
+                        chunk,
                         images=stills,
-                        height=height,
-                        width=width,
+                        num_frames=ctx.num_frames,
                         video_encoder=enc,
-                        dtype=dtype,
-                        device=device,
+                        out_of_clip_guides=ctx.out_of_clip_guides,
                     ),
                 ]
 

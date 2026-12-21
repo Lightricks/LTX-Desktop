@@ -270,8 +270,8 @@ _ENV_CACHE: dict | None = None
 @app.get("/api/env")
 def env_info() -> dict:
     """Platform capabilities from the LTX backend's /api/gpu-info, so the UI can hide
-    CUDA-only controls: Torch Compile and the diffusion-stage-cache patch have no effect
-    off CUDA (e.g. Apple Silicon / MPS), so their toggles and the patch/compile-specific
+    CUDA-only controls: Torch Compile and transformer residency have no effect
+    off CUDA (e.g. Apple Silicon / MPS), so their toggles and the residency/compile-specific
     runs aren't relevant there — only the scenario sweeps are."""
     global _ENV_CACHE
     if _ENV_CACHE is not None:

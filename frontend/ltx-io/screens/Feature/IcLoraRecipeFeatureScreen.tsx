@@ -4,6 +4,7 @@ import { useIcLoras } from "@/hooks/use-catalog";
 import {
   getIcLoraRecipe,
   isIcLoraSheetRecipeId,
+  isIcLoraMsrRecipeId,
   isIcLoraTrackRecipeId,
   type IcLoraRecipe,
   type IcLoraRecipeId,
@@ -53,6 +54,7 @@ import { ExampleEmptyMedia } from "./results/ExampleEmptyMedia";
 import { ResultFrame, type ResultFrameProps } from "./results/ResultFrame";
 import { IcLoraSheetFeatureScreen } from "./IcLoraSheetFeatureScreen";
 import { IcLoraTrackFeatureScreen } from "./IcLoraTrackFeatureScreen";
+import { IcLoraMsrFeatureScreen } from "./IcLoraMsrFeatureScreen";
 import { useVideoToVideoFeature } from "./VideoToVideoFeatureScreen";
 
 const CONTROL_THUMBNAILS = {
@@ -133,7 +135,8 @@ function IcLoraRecipeForm({
   controls: CatalogGenerateControls;
 }) {
   const { api } = useExploreRuntime();
-  const { icLoras, catalogStatus } = useIcLoras(true, api);
+  // Only the list. CatalogInstallPreflight tracks the download, and the phone has no such route.
+  const { icLoras, catalogStatus } = useIcLoras(true, api, { trackDownloads: false });
   const flagsQuery = useFeatureFlags(api);
   const flags = flagsQuery.data;
   const highResCells = useMemo(
@@ -275,6 +278,7 @@ function IcLoraRecipeForm({
 export function IcLoraRecipeFeatureScreen({ recipeId }: { recipeId: IcLoraRecipeId }) {
   if (isIcLoraSheetRecipeId(recipeId)) return <IcLoraSheetFeatureScreen recipeId={recipeId} />;
   if (isIcLoraTrackRecipeId(recipeId)) return <IcLoraTrackFeatureScreen recipeId={recipeId} />;
+  if (isIcLoraMsrRecipeId(recipeId)) return <IcLoraMsrFeatureScreen recipeId={recipeId} />;
   const recipe = getIcLoraRecipe(recipeId);
   return (
     <CatalogInstallPreflight

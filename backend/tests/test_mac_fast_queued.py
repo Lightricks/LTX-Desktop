@@ -101,7 +101,7 @@ def test_mac_specs_list_1080p_20s_as_untested_windows_past_the_fence(
 
     kept_24 = local_spec["supported_resolutions_durations"]["1080p"]["fps_to_durations"]["24"]
     assert 20 not in kept_24
-    assert kept_24 == [2, 3, 4, 5, 6, 8, 10]
+    assert kept_24 == [2, 3, 4, 5, 6, 8, 10, 12]
     for audio in (False, True):
         cell = next(
             c for c in local_spec["dropped_cells"]

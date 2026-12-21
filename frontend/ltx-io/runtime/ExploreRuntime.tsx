@@ -87,6 +87,8 @@ export type ExploreApi = Pick<
   | "extractAudio"
   | "getPromptEnhancer"
   | "enhancePrompt"
+  | "describeMsrReferences"
+  | "enhanceMsrScript"
   | "getGeneration"
   | "assistantTurn"
   | "listAssistantConversations"

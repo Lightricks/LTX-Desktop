@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createIcLoraRecipeDefinition } from "../ltx-io/screens/Feature/definitions/icLoraRecipe.ts";
 import { createIcLoraSheetDefinition } from "../ltx-io/screens/Feature/definitions/icLoraSheet.ts";
 import { createIcLoraTrackDefinition } from "../ltx-io/screens/Feature/definitions/icLoraTrack.ts";
+import { createIcLoraMsrDefinition } from "../ltx-io/screens/Feature/definitions/icLoraMsr.ts";
 import { getHomeFeature } from "./home-features.ts";
 import {
   getIcLoraRecipe,
@@ -81,6 +82,9 @@ describe("ic-lora recipe registry", () => {
           break;
         case "track":
           assert.equal(createIcLoraTrackDefinition(recipe).id, recipe.id);
+          break;
+        case "msr":
+          assert.equal(createIcLoraMsrDefinition(recipe).id, recipe.id);
           break;
         default: {
           const unreachable: never = recipe;

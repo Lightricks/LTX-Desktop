@@ -22,6 +22,7 @@ from server_utils.heartbeat import log_heartbeat
 from services.features.image.text_to_image import QueuedImageResult
 from services.generation_queue.sessions import JobSession
 from services.interfaces import ZitAPIClient
+from services.prompt_enhancement.image_presets import with_image_preset_scaffold
 from services.zit_api_client.zit_api_client import ZitImageBlockedError
 from state.app_state_types import AppState
 
@@ -113,8 +114,10 @@ class QueuedImageHandler(StateHandlerBase):
             provenance=params.promptProvenance,
             generation_seed=seed,
             explicit_generation_seed=explicit_seed,
+            preset=params.preset,
             raise_if_cancelled=session.raise_if_cancelled,
         ).prompt
+        prompt = with_image_preset_scaffold(prompt, params.preset)
         session.raise_if_cancelled()
         steps = ZIT_DEFAULT_STEPS
         session.set_progress("loading_model", 5, 0, steps)
@@ -155,10 +158,11 @@ class QueuedImageHandler(StateHandlerBase):
             provenance=params.promptProvenance,
             generation_seed=seed,
             explicit_generation_seed=explicit_seed,
+            preset=params.preset,
             lease_idle_gpu=self._gpu_lease_for(session),
             raise_if_cancelled=session.raise_if_cancelled,
         )
-        prompt = planned.prompt
+        prompt = with_image_preset_scaffold(planned.prompt, params.preset)
         session.raise_if_cancelled()
         session.set_progress("inference", 15, None, None)
         try:

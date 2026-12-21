@@ -24,6 +24,7 @@ from api_types import (
     ImageProvider,
     Generation,
     GenerationCore,
+    MsrRole,
     NagParams,
     QueueEntry,
     QueueProgress,
@@ -49,6 +50,8 @@ _SAFE_PARAM_STRINGS = frozenset(
     {
         "prompt",
         "negativePrompt",
+        "descriptions",
+        "style",
         "model",
         "aspectRatio",
         "promptProvenance",
@@ -106,6 +109,15 @@ class RemoteKeyframe(BaseModel):
     strength: float = Field(ge=0.0, le=1.0)
 
 
+class RemoteMsrSubject(BaseModel):
+    """One subject of a Multiple Subject Reference run: its image and an optional voice clip."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    image: RemoteInputAssetRef
+    audio: RemoteInputAssetRef | None = None
+
+
 class RemoteTargetResolution(BaseModel):
     """Home Retake/Extend target size. Tier ids stay strings."""
 
@@ -122,6 +134,11 @@ class RemoteGenerationParams(BaseModel):
 
     prompt: str | None = None
     negativePrompt: str | None = None
+    # Multiple Subject Reference: the text that names each reference.
+    descriptions: str | None = None
+    # Multiple Subject Reference: each subject's role and the art style, so Reuse restores them.
+    roles: list[MsrRole] | None = None
+    style: str | None = None
     nagScale: int | float | None = None
     nagAlpha: int | float | None = None
     nagTau: int | float | None = None
@@ -167,6 +184,9 @@ class RemoteVideoInputs(BaseModel):
     keyframes: list[RemoteKeyframe] | None = None
     # Motion Track: coordinates and pacing only, so Reuse can draw the paths again.
     paths: list[MotionPath] | None = None
+    # Multiple Subject Reference: the subjects in slot order, and the scene.
+    subjects: list[RemoteMsrSubject] | None = None
+    scene: RemoteInputAssetRef | None = None
 
 
 class RemoteGenerationSpec(BaseModel):
@@ -343,6 +363,9 @@ def _project_params(value: object) -> RemoteGenerationParams:
     return RemoteGenerationParams(
         prompt=strings.get("prompt"),
         negativePrompt=strings.get("negativePrompt") or None,
+        descriptions=strings.get("descriptions"),
+        roles=_project_roles(mapping.get("roles")),
+        style=strings.get("style"),
         nagScale=_non_negative_number(numbers.get("nagScale")),
         nagAlpha=_non_negative_number(numbers.get("nagAlpha")),
         nagTau=_non_negative_number(numbers.get("nagTau")),
@@ -371,6 +394,21 @@ def _project_params(value: object) -> RemoteGenerationParams:
         height=_positive_int(mapping.get("height")),
         provider=_project_provider(strings.get("provider")),
     )
+
+
+def _project_roles(value: object) -> list[MsrRole] | None:
+    """A run's subject roles, or None for an older run or a list with an unknown role."""
+    if not isinstance(value, list):
+        return None
+    roles: list[MsrRole] = []
+    for role in cast(list[object], value):
+        if role == "character":
+            roles.append("character")
+        elif role == "object":
+            roles.append("object")
+        else:
+            return None
+    return roles
 
 
 def _project_lora_scale(value: object) -> int | float | None:
@@ -413,8 +451,14 @@ def _project_inputs(value: object) -> RemoteVideoInputs | None:
     images = _input_asset_refs(mapping.get("images"))
     keyframes = _keyframes(mapping.get("keyframes"))
     paths = _motion_paths(mapping.get("paths"))
-    if images is None and keyframes is None and paths is None and all(
-        ref is None for ref in (start, end, audio, video, image)
+    subjects = _msr_subjects(mapping.get("subjects"))
+    scene = _input_asset_ref(mapping.get("scene"))
+    if (
+        images is None
+        and keyframes is None
+        and paths is None
+        and subjects is None
+        and all(ref is None for ref in (start, end, audio, video, image, scene))
     ):
         return None
     return RemoteVideoInputs(
@@ -426,7 +470,23 @@ def _project_inputs(value: object) -> RemoteVideoInputs | None:
         images=images,
         keyframes=keyframes,
         paths=paths,
+        subjects=subjects,
+        scene=scene,
     )
+
+
+def _msr_subjects(value: object) -> list[RemoteMsrSubject] | None:
+    """The subjects in slot order. One unusable entry drops the list, so no slot moves up."""
+    if not isinstance(value, list):
+        return None
+    subjects: list[RemoteMsrSubject] = []
+    for item in cast(list[object], value):
+        mapping = _string_mapping(item)
+        image = None if mapping is None else _input_asset_ref(mapping.get("image"))
+        if mapping is None or image is None:
+            return None
+        subjects.append(RemoteMsrSubject(image=image, audio=_input_asset_ref(mapping.get("audio"))))
+    return subjects or None
 
 
 def _keyframes(value: object) -> list[RemoteKeyframe] | None:

@@ -1026,6 +1026,8 @@ export function unlinkClipGroup(state: EditorState, clipId: string): EditorState
 
 export function deleteClips(state: EditorState, clipIds: string[]): EditorState {
   const deleteSet = new Set(clipIds)
+  // Same state when nothing matches (for example only locked clips selected), so no empty undo step.
+  if (!selectClips(state).some(clip => deleteSet.has(clip.id))) return state
   let next = replaceActiveTimeline(state, timeline => ({
     ...timeline,
     clips: timeline.clips

@@ -625,10 +625,20 @@ class AssistantRecipeGuidance(BaseModel):
     guidance: str
 
 
+def _home_form_only(recipe_id: str) -> ModelRetry:
+    return ModelRetry(
+        f"{recipe_id} runs only from its Home form, and no assistant tool can queue it. "
+        "Tell the user to open it on Home."
+    )
+
+
 @tools.tool
 def get_recipe_guidance(ctx: RunContext[AssistantDeps], recipe_id: str) -> AssistantRecipeGuidance:
     """How to write a prompt for one style, motion or video recipe, and which tool queues it."""
-    if (ic_recipe := get_ic_lora_recipe(recipe_id)) is not None and ic_recipe.kind != "track":
+    ic_recipe = get_ic_lora_recipe(recipe_id)
+    if ic_recipe is not None and ic_recipe.kind == "msr":
+        raise _home_form_only(recipe_id)
+    if ic_recipe is not None and ic_recipe.kind != "track":
         ic_lora = _video_recipe_lora(ctx.deps, recipe_id)
         if ic_recipe.kind == "sheet":
             return AssistantRecipeGuidance(
@@ -849,6 +859,8 @@ def run_video_recipe(
     """
     if (ic_recipe := get_ic_lora_recipe(recipe_id)) is None or ic_recipe.kind == "track":
         raise ModelRetry("Unknown video recipe. Use list_video_recipes.")
+    if ic_recipe.kind == "msr":
+        raise _home_form_only(recipe_id)
     if ic_recipe.kind == "sheet":
         raise ModelRetry(f"{recipe_id} takes images, not a video. Queue it with run_ingredients.")
     _model(ctx.deps, params.model, "ic_lora")

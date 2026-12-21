@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { MISSING_GEMINI_KEY_MESSAGE } from "../../lib/enhance-gemini-key.ts";
-import { enhanceFailureMessage, historyAfterEnhance } from "./manualEnhanceOutcome.ts";
+import {
+  enhanceFailureMessage,
+  historyAfterEnhance,
+  shouldApplyImageEnhanceResult,
+} from "./manualEnhanceOutcome.ts";
 
 describe("enhance failure message", () => {
   it("another error keeps its own message and does not ask for a key", () => {
@@ -42,5 +46,19 @@ describe("history after enhance", () => {
     );
     assert.equal(next.history[next.index]?.text, "a red fox at dawn");
     assert.equal(next.history[next.index]?.provenance, "enhanced");
+  });
+});
+
+describe("image enhance reply", () => {
+  it("is dropped when the preset changed while it ran, though the prompt did not", () => {
+    assert.equal(
+      shouldApplyImageEnhanceResult({
+        livePrompt: "a red fox",
+        sourcePrompt: "a red fox",
+        livePreset: "msr-object",
+        sourcePreset: "msr-character",
+      }),
+      false,
+    );
   });
 });

@@ -179,10 +179,11 @@ export function isFfmpegRunning(): boolean {
   return activeExportProcess !== null
 }
 
-export function stopExportProcess(): void {
-  if (activeExportProcess) {
-    logger.info( 'Stopping active export process...')
-    activeExportProcess.kill()
-    activeExportProcess = null
-  }
+/** True when an ffmpeg process was running and is now stopped. */
+export function stopExportProcess(): boolean {
+  if (!activeExportProcess) return false
+  logger.info( 'Stopping active export process...')
+  activeExportProcess.kill()
+  activeExportProcess = null
+  return true
 }

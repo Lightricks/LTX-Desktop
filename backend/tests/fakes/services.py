@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -1151,7 +1152,20 @@ class FakePromptEnhancerPipeline:
         self.enhance_i2v_calls: list[dict[str, Any]] = []
         self.enhance_video_frames_calls: list[dict[str, Any]] = []
         self.raise_on_enhance: Exception | None = None
+        # Runs after each video-frames call is recorded, e.g. to press Stop mid-run.
+        self.on_video_frames: Callable[[], None] | None = None
         self.enhanced_prompt: str = "enhanced prompt"
+        self.loaded_blocks = 0
+        self._held = False
+
+    @contextmanager
+    def loaded(self) -> Iterator[None]:
+        self.loaded_blocks += 1
+        self._held = True
+        try:
+            yield
+        finally:
+            self._held = False
 
     def enhance_t2v(
         self,
@@ -1159,6 +1173,9 @@ class FakePromptEnhancerPipeline:
         system_prompt: str | None,
         seed: int,
         negative_prompt: str = "",
+        max_output_tokens: int | None = None,
+        block_repeats: bool = True,
+        reply_start: str = "",
     ) -> str:
         self.enhance_t2v_calls.append(
             {
@@ -1166,6 +1183,10 @@ class FakePromptEnhancerPipeline:
                 "negative_prompt": negative_prompt,
                 "system_prompt": system_prompt,
                 "seed": seed,
+                "max_output_tokens": max_output_tokens,
+                "block_repeats": block_repeats,
+                "reply_start": reply_start,
+                "held": self._held,
             }
         )
         if self.raise_on_enhance is not None:
@@ -1224,8 +1245,11 @@ class FakePromptEnhancerPipeline:
                 "system_prompt": system_prompt,
                 "seed": seed,
                 "role": role,
+                "held": self._held,
             }
         )
+        if self.on_video_frames is not None:
+            self.on_video_frames()
         if self.raise_on_enhance is not None:
             raise self.raise_on_enhance
         return self.enhanced_prompt
@@ -1297,6 +1321,70 @@ class FakeIcLoraPipeline:
         output_path = Path(kwargs["output_path"])
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(b"fake-ic-lora-video")
+
+
+class FakeMsrPipeline:
+    """Fake ``MsrPipelineLike``: records each run, writes a placeholder video.
+
+    ``on_generate`` runs inside ``generate`` before the output is written, so a test can cancel
+    the job or remove an input mid-run. ``raise_on_generate`` fails the run instead.
+    """
+
+    _singleton: ClassVar["FakeMsrPipeline | None"] = None
+
+    @classmethod
+    def bind_singleton(cls, pipeline: "FakeMsrPipeline") -> None:
+        cls._singleton = pipeline
+
+    @staticmethod
+    def create(
+        checkpoint_path: str,
+        gemma_root: str | None,
+        upsampler_path: str,
+        lora_path: str,
+        device: object,
+        lora_strength: float = 1.0,
+        *,
+        offload_mode: OffloadMode,
+        video_vae_path: str | None = None,
+        audio_vae_path: str | None = None,
+        duration_head_path: str | None = None,
+    ) -> "FakeMsrPipeline":
+        del checkpoint_path, gemma_root, upsampler_path, device, video_vae_path, audio_vae_path, duration_head_path
+        pipeline = FakeMsrPipeline._singleton
+        if pipeline is None:
+            raise RuntimeError("FakeMsrPipeline singleton is not bound")
+        pipeline.create_count += 1
+        pipeline.last_lora_path = lora_path
+        pipeline.last_lora_strength = lora_strength
+        pipeline.last_offload_mode = offload_mode
+        return pipeline
+
+    def __init__(self) -> None:
+        self.generate_calls: list[dict[str, Any]] = []
+        self.on_generate: Callable[[], None] | None = None
+        self.raise_on_generate: Exception | None = None
+        self.create_count = 0
+        self.last_lora_path: str | None = None
+        self.last_lora_strength: float | None = None
+        self.last_offload_mode: OffloadMode | None = None
+
+    def generate(self, inputs: Any, **kwargs: Any) -> None:
+        self.generate_calls.append({"inputs": inputs, **kwargs})
+        if self.on_generate is not None:
+            self.on_generate()
+        if self.raise_on_generate is not None:
+            raise self.raise_on_generate
+        output_path = Path(kwargs["output_path"])
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        # A real (tiny) video: the queue probes the output before it publishes it.
+        import imageio.v2 as imageio
+        import numpy as np
+
+        writer = imageio.get_writer(str(output_path), fps=8, codec="libx264", macro_block_size=None, format="FFMPEG")
+        for _ in range(8):
+            writer.append_data(np.zeros((16, 16, 3), dtype=np.uint8))
+        writer.close()
 
 
 class FakeDepthProcessorPipeline:
@@ -1531,6 +1619,7 @@ class FakeServices:
     fast_video_pipeline: FakeFastVideoPipeline = field(default_factory=FakeFastVideoPipeline)
     image_generation_pipeline: FakeImageGenerationPipeline = field(default_factory=FakeImageGenerationPipeline)
     ic_lora_pipeline: FakeIcLoraPipeline = field(default_factory=FakeIcLoraPipeline)
+    msr_pipeline: FakeMsrPipeline = field(default_factory=FakeMsrPipeline)
     depth_processor_pipeline: FakeDepthProcessorPipeline = field(default_factory=FakeDepthProcessorPipeline)
     pose_processor_pipeline: FakePoseProcessorPipeline = field(default_factory=FakePoseProcessorPipeline)
     a2v_pipeline: FakeA2VPipeline = field(default_factory=FakeA2VPipeline)
@@ -1541,6 +1630,7 @@ class FakeServices:
         FakeFastVideoPipeline.bind_singleton(self.fast_video_pipeline)
         FakeImageGenerationPipeline.bind_singleton(self.image_generation_pipeline)
         FakeIcLoraPipeline.bind_singleton(self.ic_lora_pipeline)
+        FakeMsrPipeline.bind_singleton(self.msr_pipeline)
         FakeDepthProcessorPipeline.bind_singleton(self.depth_processor_pipeline)
         FakePoseProcessorPipeline.bind_singleton(self.pose_processor_pipeline)
         FakeA2VPipeline.bind_singleton(self.a2v_pipeline)

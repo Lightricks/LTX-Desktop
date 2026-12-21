@@ -14,9 +14,12 @@ import inspect
 import ltx_pipelines.chunks.conditionings as chunk_conditionings
 import ltx_pipelines.utils.helpers as helpers
 from ltx_pipelines.distilled import DistilledPipeline
+from ltx_core.types import Audio
 from ltx_pipelines.ic_lora import ICLoraPipeline, ICLoraStageConfig
+from ltx_pipelines.ic_lora import _validate_source_audio  # pyright: ignore[reportPrivateUsage]
 from ltx_pipelines.utils.blocks import DiffusionStage
 from ltx_pipelines.utils.samplers import euler_ancestral_denoising_loop
+from ltx_pipelines.utils.media_io import AudioInput
 from ltx_pipelines.utils.types import ModalitySpec, PipelineOutput, VideoAudio
 
 
@@ -53,6 +56,26 @@ def test_pipeline_output_is_a_four_field_tuple() -> None:
 
 def test_video_audio_unpacks_as_video_then_audio() -> None:
     assert tuple(VideoAudio(video=1, audio=2)) == (1, 2)
+
+
+def test_validate_source_audio_signature_and_short_track_refusal() -> None:
+    """``conditioning_audio`` pads, conditions or muxes on this private validator's ValueError."""
+    import pytest
+    import torch
+
+    assert _params(_validate_source_audio) == ["source", "audio", "duration"]
+    rate = 16_000
+    audio = AudioInput(path="clip.wav")  # type: ignore[arg-type]
+
+    def track(seconds: float) -> Audio:
+        return Audio(waveform=torch.zeros(1, 2, round(seconds * rate)), sampling_rate=rate)
+
+    _validate_source_audio(track(1.0), audio=audio, duration=1.0)
+    # A few ms short still fills every 25 fps audio latent frame.
+    _validate_source_audio(track(1.0 - 0.004), audio=audio, duration=1.0)
+    # One latent frame (40 ms) short is refused.
+    with pytest.raises(ValueError, match="shorter than"):
+        _validate_source_audio(track(1.0 - 0.040), audio=audio, duration=1.0)
 
 
 def test_ancestral_loop_parameters_used_by_the_sampler_partials() -> None:

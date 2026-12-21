@@ -24,6 +24,9 @@ import motionTrackExamplePosterUrl from "../../assets/motion-track/example-poste
 import motionTrackExampleVideoUrl from "../../assets/motion-track/example.webm";
 import videoGuideExamplePosterUrl from "../../assets/video-guide/example-poster.webp";
 import videoGuideExampleVideoUrl from "../../assets/video-guide/example.mp4";
+// The authors' Validation-V2 sample 07 (Apache-2.0, LiconStudio).
+import msrExamplePosterUrl from "../../assets/multi-subject-reference/example-poster.webp";
+import msrExampleVideoUrl from "../../assets/multi-subject-reference/example.mp4";
 import dayToNightExamplePosterUrl from "../../assets/day-to-night/example-poster.webp";
 import dayToNightExampleVideoUrl from "../../assets/day-to-night/example.mp4";
 
@@ -88,5 +91,9 @@ export const IC_LORA_RECIPE_EXAMPLE_MEDIA: Record<
   "video-guide": {
     videoUrl: videoGuideExampleVideoUrl,
     posterUrl: videoGuideExamplePosterUrl,
+  },
+  "multi-subject-reference": {
+    videoUrl: msrExampleVideoUrl,
+    posterUrl: msrExamplePosterUrl,
   },
 };

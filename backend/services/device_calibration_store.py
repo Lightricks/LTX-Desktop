@@ -23,7 +23,7 @@ from runtime_config.eta import (
     median_machine_factor,
 )
 from runtime_config.measured_cells import BudgetFeature
-from services.features.ic_lora_recipes import IC_LORA_RECIPES
+from services.features.ic_lora_recipes import IC_LORA_RECIPES, is_msr_catalog_id
 from services.records import UnavailableError
 
 _BUDGET_FEATURE: TypeAdapter[BudgetFeature] = TypeAdapter(BudgetFeature)
@@ -155,6 +155,9 @@ def _unchecked_history_row_factor(system: str, row: sqlite3.Row) -> float | None
         return None
     frames = max(1, round((duration_ms / 1000.0) * fps))
     feature = str(row["feature"])
+    recipe = IC_LORA_RECIPES.get(feature)
+    if recipe is not None and is_msr_catalog_id(recipe.catalog_id):
+        return None
     params = spec_obj.get("params") if _is_str_object_dict(spec_obj) else None
     resolution = params.get("resolution") if _is_str_object_dict(params) else None
     ic_lora = feature in IC_LORA_RECIPES
@@ -363,6 +366,9 @@ class DeviceCalibrationStore:
             gen_id = row["generation_id"]
             if isinstance(gen_id, str) and gen_id:
                 seen_ids.add(gen_id)
+            # A row keeps no reference split, so the IC-LoRA law misreads an MSR wall time.
+            if is_msr_catalog_id(bucket.adapter_id):
+                continue
             # NULL rows predate the column and ran the CUDA default, DiffVAE.
             factor = implied_envelope_factor(
                 identity.system,

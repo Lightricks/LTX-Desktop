@@ -15,6 +15,9 @@ import {
   type KeyframesSeedKind,
   LAYOUT_TO_RENDER_IMAGE_SEED_FILENAME,
   MOTION_TRACK_IMAGE_SEED,
+  MSR_SEED_FILES,
+  MSR_SEED_KINDS,
+  type MsrSeedKind,
   VIDEO_GUIDE_IMAGE_SEED,
   PACKAGED_SEED_KINDS,
   RESTORE_IMAGE_SEED_FILENAME,
@@ -44,6 +47,19 @@ function keyframesSeedSpecs() {
       },
     ]),
   ) as Record<KeyframesSeedKind, { dir: string; filename: string; missing: string }>;
+}
+
+function msrSeedSpecs() {
+  return Object.fromEntries(
+    MSR_SEED_KINDS.map((kind) => [
+      kind,
+      {
+        dir: IC_LORA_SEED_DIR,
+        filename: MSR_SEED_FILES[kind],
+        missing: "A Multiple Subject Reference example input is missing",
+      },
+    ]),
+  ) as Record<MsrSeedKind, { dir: string; filename: string; missing: string }>;
 }
 
 const PACKAGED_SEEDS: Record<
@@ -107,6 +123,7 @@ const PACKAGED_SEEDS: Record<
     missing: "Video Guide start frame is missing",
   },
   ...keyframesSeedSpecs(),
+  ...msrSeedSpecs(),
 };
 
 export function packagedSeedSpec(kind: PackagedSeedKind) {

@@ -103,6 +103,26 @@ export const KEYFRAMES_SEED_FILES: Record<KeyframesSeedKind, string> = {
   "keyframes-spring-image": "keyframes-spring.jpg",
 };
 
+/**
+ * The stills and the voice that fill the Multiple Subject Reference form at first open:
+ * subjects 1 to 3, the scene, and the voice of subject 2.
+ */
+export const MSR_SEED_KINDS = [
+  "msr-hedgehog-image",
+  "msr-owl-image",
+  "msr-cup-image",
+  "msr-cafe-image",
+  "msr-owl-voice",
+] as const;
+export type MsrSeedKind = (typeof MSR_SEED_KINDS)[number];
+export const MSR_SEED_FILES: Record<MsrSeedKind, string> = {
+  "msr-hedgehog-image": "msr-hedgehog.jpg",
+  "msr-owl-image": "msr-owl.jpg",
+  "msr-cup-image": "msr-cup.jpg",
+  "msr-cafe-image": "msr-cafe.jpg",
+  "msr-owl-voice": "msr-owl-voice.mp3",
+};
+
 /** Single-file packaged seeds resolved by `getPackagedSeedPath({ kind })`. */
 export const PACKAGED_SEED_KINDS = [
   "image-to-video-start-frame",
@@ -126,5 +146,6 @@ export const PACKAGED_SEED_KINDS = [
   "video-guide-video",
   "video-guide-image",
   ...KEYFRAMES_SEED_KINDS,
+  ...MSR_SEED_KINDS,
 ] as const;
 export type PackagedSeedKind = (typeof PACKAGED_SEED_KINDS)[number];

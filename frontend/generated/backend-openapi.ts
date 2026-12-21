@@ -1647,6 +1647,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/msr/describe-references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Describe Msr References
+         * @description POST /api/msr/describe-references: write the Descriptions block from the reference images.
+         */
+        post: operations["route_describe_msr_references_api_msr_describe_references_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/msr/enhance-script": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route Enhance Msr Script
+         * @description POST /api/msr/enhance-script: rewrite the script of a Multiple Subject Reference run.
+         */
+        post: operations["route_enhance_msr_script_api_msr_enhance_script_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prompt-enhancer": {
         parameters: {
             query?: never;
@@ -2493,6 +2533,16 @@ export interface components {
             inputs: components["schemas"]["ExtendInputs"];
             params: components["schemas"]["ExtendParams"];
         };
+        /** CreateIcLoraMsrRequest */
+        CreateIcLoraMsrRequest: {
+            /**
+             * Contract Version
+             * @default 1
+             */
+            contract_version: number;
+            inputs: components["schemas"]["IcLoraMsrInputs"];
+            params: components["schemas"]["IcLoraMsrParams"];
+        };
         /** CreateIcLoraRecipeRequest */
         CreateIcLoraRecipeRequest: {
             /**
@@ -2893,6 +2943,41 @@ export interface components {
             /** Checkpoints */
             checkpoints: components["schemas"]["CheckpointDescriptor"][];
         };
+        /**
+         * DescribeMsrReferencesRequest
+         * @description The reference images to describe, in slot order: the subjects, then the scene.
+         *
+         *     Fill sends the images whose boxes are empty; a box's refresh sends its one image.
+         */
+        DescribeMsrReferencesRequest: {
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "api";
+            /** Sceneassetid */
+            sceneAssetId?: string | null;
+            /** Subjectassetids */
+            subjectAssetIds?: string[];
+        };
+        /**
+         * DescribeMsrReferencesResponse
+         * @description One description per subject sent, in order, the scene's, and the run's art style.
+         *
+         *     No line carries a role word or the style. ``roles`` is the role the Create with AI preset
+         *     that made each subject fixes, or None when the user picks it.
+         */
+        DescribeMsrReferencesResponse: {
+            /** Roles */
+            roles: (("character" | "object") | null)[];
+            /** Scene */
+            scene?: string | null;
+            /** Style */
+            style?: string | null;
+            /** Subjects */
+            subjects: string[];
+        };
         /** DownloadProgressCompleteResponse */
         DownloadProgressCompleteResponse: {
             /**
@@ -3257,6 +3342,36 @@ export interface components {
             width: number;
         };
         /**
+         * EnhanceMsrScriptRequest
+         * @description The Descriptions and the script of a Multiple Subject Reference run.
+         */
+        EnhanceMsrScriptRequest: {
+            /**
+             * Descriptions
+             * @default
+             */
+            descriptions: string;
+            /**
+             * Provider
+             * @default local
+             * @enum {string}
+             */
+            provider: "local" | "api";
+            /** Roles */
+            roles?: ("character" | "object")[] | null;
+            /** Script */
+            script: string;
+            /** Seconds */
+            seconds?: number | null;
+        };
+        /** EnhanceMsrScriptResponse */
+        EnhanceMsrScriptResponse: {
+            /** Note */
+            note?: string | null;
+            /** Script */
+            script: string;
+        };
+        /**
          * EnhancePromptRequest
          * @description Regular-LoRA, IC-LoRA, and built-in conditioning-type selection are mutually exclusive UI
          *     surfaces — a request never carries more than one of loraCatalogIds/customLoraIds/icLoraId/conditioningType.
@@ -3300,6 +3415,8 @@ export interface components {
             mediaType: "video" | "image";
             /** Negativeprompt */
             negativePrompt?: string | null;
+            /** Preset */
+            preset?: ("msr-character" | "msr-object" | "msr-clothing" | "msr-background") | null;
             /** Prompt */
             prompt: string;
             /**
@@ -3637,6 +3754,12 @@ export interface components {
         /** GenerateImageRequest */
         GenerateImageRequest: {
             /**
+             * Analyticssurface
+             * @default genspace
+             * @enum {string}
+             */
+            analyticsSurface: "genspace" | "legacy-video-editor";
+            /**
              * Height
              * @default 1024
              */
@@ -3728,6 +3851,12 @@ export interface components {
         };
         /** GenerateVideoRequest */
         GenerateVideoRequest: {
+            /**
+             * Analyticssurface
+             * @default genspace
+             * @enum {string}
+             */
+            analyticsSurface: "genspace" | "legacy-video-editor";
             /**
              * Aspectratio
              * @default 16:9
@@ -4403,6 +4532,88 @@ export interface components {
             /** Tier */
             tier?: ("over" | "unmeasured") | null;
         };
+        /** IcLoraMsrInputs */
+        IcLoraMsrInputs: {
+            scene?: components["schemas"]["InputAssetRef"] | null;
+            /** Subjects */
+            subjects: components["schemas"]["IcLoraMsrSubject"][];
+        };
+        /**
+         * IcLoraMsrParams
+         * @description Params of the Multiple Subject Reference recipe. ``prompt`` is the script.
+         *
+         *     ``|`` splits the script into Prompt Relay segments, each one an equal share of the clip.
+         *     ``descriptions`` is the global text that names each reference (``Image 1: ...``).
+         */
+        IcLoraMsrParams: {
+            /**
+             * Aspectratio
+             * @enum {string}
+             */
+            aspectRatio: "21:9" | "16:9" | "3:2" | "4:3" | "1:1" | "4:5" | "9:16";
+            /** Audiomode */
+            audioMode?: ("source" | "generated" | "off") | null;
+            /**
+             * Descriptions
+             * @default
+             */
+            descriptions: string;
+            /**
+             * Duration
+             * @enum {integer}
+             */
+            duration: 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20;
+            /** Fps */
+            fps?: number | null;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "ltx-2.3-fast" | "ltx-2.5-fast";
+            /** Nagalpha */
+            nagAlpha?: number | null;
+            /** Nagscale */
+            nagScale?: number | null;
+            /** Nagtau */
+            nagTau?: number | null;
+            /**
+             * Negativeprompt
+             * @default
+             */
+            negativePrompt: string;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+            /**
+             * Promptprovenance
+             * @default typed
+             * @enum {string}
+             */
+            promptProvenance: "typed" | "enhanced";
+            /**
+             * Resolution
+             * @default 720p
+             * @enum {string}
+             */
+            resolution: "270p" | "360p" | "540p" | "720p" | "1080p" | "1440p" | "2160p";
+            /** Roles */
+            roles?: ("character" | "object")[] | null;
+            /** Scale */
+            scale?: number | null;
+            /** Seed */
+            seed?: number | null;
+            /** Style */
+            style?: string | null;
+            /** Variantid */
+            variantId?: string | null;
+        };
+        /** IcLoraMsrSubject */
+        IcLoraMsrSubject: {
+            audio?: components["schemas"]["InputAssetRef"] | null;
+            image: components["schemas"]["InputAssetRef"];
+        };
         /**
          * IcLoraPreflightCell
          * @description Verdict for one duration. ``message``/``code`` are None when ``ok``;
@@ -4498,6 +4709,7 @@ export interface components {
          *
          *     ``cells`` are the output cells the form offers. Without ``source`` each is priced for a 16:9
          *     clip of that size. ``resolution`` is the selected cell, priced for ``source`` when given.
+         *     ``shape`` replaces ``source`` for a recipe with no source clip.
          */
         IcLoraRecipeMemoryRequest: {
             /** Audiomode */
@@ -4520,6 +4732,7 @@ export interface components {
             resolution: "270p" | "360p" | "540p" | "720p" | "1080p" | "1440p" | "2160p";
             /** Scale */
             scale?: number | null;
+            shape?: components["schemas"]["IcLoraRecipeMemoryShape"] | null;
             source?: components["schemas"]["IcLoraRecipeMemorySource"] | null;
             /** Tilingoverlap */
             tilingOverlap?: number | null;
@@ -4534,6 +4747,24 @@ export interface components {
             max_input_frames: number;
             memory: components["schemas"]["MemoryCapacity"];
             selected?: components["schemas"]["JobMemoryAsk"] | null;
+        };
+        /**
+         * IcLoraRecipeMemoryShape
+         * @description The clip a recipe with no source clip makes (Multiple Subject Reference).
+         */
+        IcLoraRecipeMemoryShape: {
+            /**
+             * Aspectratio
+             * @enum {string}
+             */
+            aspectRatio: "21:9" | "16:9" | "3:2" | "4:3" | "1:1" | "4:5" | "9:16";
+            /**
+             * Duration
+             * @enum {integer}
+             */
+            duration: 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20;
+            /** Fps */
+            fps: number;
         };
         /**
          * IcLoraRecipeMemorySource
@@ -4556,6 +4787,11 @@ export interface components {
              */
             audio_mode: "source" | "generated" | "off";
             /**
+             * Condition On Source Audio
+             * @default false
+             */
+            condition_on_source_audio: boolean;
+            /**
              * Conditioning Strength
              * @default 1
              */
@@ -4570,6 +4806,12 @@ export interface components {
              * @default 2
              */
             resolution_factor: number;
+            /**
+             * Sampler
+             * @default euler
+             * @enum {string}
+             */
+            sampler: "euler" | "euler_ancestral";
             /**
              * Skip Stage 2
              * @default false
@@ -5864,6 +6106,11 @@ export interface components {
             hasGeminiApiKey: boolean;
             /** Localenhancementsupported */
             localEnhancementSupported: boolean;
+            /**
+             * Localtextencoding
+             * @default true
+             */
+            localTextEncoding: boolean;
             /** Nagunavailablereason */
             nagUnavailableReason?: string | null;
             /** Nagunavailablereasonbyfeature */
@@ -6369,6 +6616,8 @@ export interface components {
              * @default 1024
              */
             height: number;
+            /** Preset */
+            preset?: ("msr-character" | "msr-object" | "msr-clothing" | "msr-background") | null;
             /** Prompt */
             prompt: string;
             /**
@@ -9143,7 +9392,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateIcLoraRecipeRequest"] | components["schemas"]["CreateIcLoraSheetRequest"] | components["schemas"]["CreateIcLoraTrackRequest"];
+                "application/json": components["schemas"]["CreateIcLoraRecipeRequest"] | components["schemas"]["CreateIcLoraSheetRequest"] | components["schemas"]["CreateIcLoraTrackRequest"] | components["schemas"]["CreateIcLoraMsrRequest"];
             };
         };
         responses: {
@@ -10886,9 +11135,95 @@ export interface operations {
             };
         };
     };
-    route_prompt_enhancer_api_prompt_enhancer_get: {
+    route_describe_msr_references_api_msr_describe_references_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescribeMsrReferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescribeMsrReferencesResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_enhance_msr_script_api_msr_enhance_script_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnhanceMsrScriptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnhanceMsrScriptResponse"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_prompt_enhancer_api_prompt_enhancer_get: {
+        parameters: {
+            query?: {
+                model?: ("ltx-2.3-fast" | "ltx-2.5-fast") | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

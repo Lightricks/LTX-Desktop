@@ -1,5 +1,5 @@
-/** Newly placed GenSpace stills. Loose enough for Distilled all-guide interpolation. */
-export const DEFAULT_KEYFRAME_STRENGTH = 0.7
+/** Newly placed stills in GenSpace and Home, and the Home Keyframes example. Loose enough for Distilled all-guide interpolation. */
+export const DEFAULT_KEYFRAME_STRENGTH = 0.5
 
 /** Omitted/invalid persist and HTTP. Matches the backend KeyframeInput Field default. */
 export const MISSING_KEYFRAME_STRENGTH = 1

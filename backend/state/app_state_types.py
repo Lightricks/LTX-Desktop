@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from inference.a2v_pipeline.a2v_pipeline import A2VPipeline
     from inference.fast_video_pipeline.fast_video_pipeline import FastVideoPipeline
     from inference.ic_lora_pipeline.ic_lora_pipeline import IcLoraPipeline
+    from inference.msr.msr_pipeline_protocol import MsrPipelineLike
     from inference.retake_pipeline.retake_pipeline import RetakePipeline
     from services.interfaces import (
         DepthProcessorPipeline,
@@ -175,6 +176,18 @@ class ICLoraState:
 
 
 @dataclass
+class MsrPipelineState:
+    pipeline: MsrPipelineLike
+    # Cache key, with the fields below. See VideoPipelineState for each one.
+    lora_path: str
+    lora_strength: float
+    ltx_model_id: LTXLocalModelId
+    loading_mode: LocalGenerationMode
+    gemma_root: str | None = None
+    video_vae_path: str | None = None
+
+
+@dataclass
 class A2VPipelineState:
     pipeline: A2VPipeline
     ltx_model_id: LTXLocalModelId  # cache key — see VideoPipelineState.ltx_model_id
@@ -268,18 +281,18 @@ ActiveGeneration = GpuGeneration | ApiGeneration
 # ImageGenerationPipeline is TYPE_CHECKING-only here, so it rides a forward
 # ref; pipelines_handler bounds its loader generic over this alias.
 GpuSlotContent = Union[
-    VideoPipelineState, ICLoraState, A2VPipelineState, RetakePipelineState, "ImageGenerationPipeline"
+    VideoPipelineState,
+    ICLoraState,
+    MsrPipelineState,
+    A2VPipelineState,
+    RetakePipelineState,
+    "ImageGenerationPipeline",
 ]
 
 
 @dataclass
 class GpuSlot:
     active_pipeline: GpuSlotContent
-
-
-@dataclass
-class CpuSlot:
-    active_pipeline: ImageGenerationPipeline
 
 
 # HuggingFace auth
@@ -317,7 +330,6 @@ class AppState:
     downloading_session: DownloadingSession | None
     gpu_slot: GpuSlot | None
     active_generation: ActiveGeneration | None
-    cpu_slot: CpuSlot | None
     text_encoder: TextEncoderState | None
     app_settings: AppSettings
     completed_download_sessions: dict[DownloadSessionId, DownloadSessionResult] = field(

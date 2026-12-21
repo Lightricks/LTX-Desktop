@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { EnhanceProvider } from "@/hooks/use-prompt-enhancer-provider";
 import { resolveUsableEnhanceProvider } from "@/lib/enhance-provider";
@@ -9,7 +9,8 @@ import { usePromptEnhancerStatus } from "./usePromptEnhancerStatus";
 
 /**
  * Which Enhance provider runs, which are choosable, and whether the Enhance button shows.
- * `status` is the backend status, null until it loads.
+ * `status` is the backend status, null until it loads. The object stays the same until one of
+ * its fields changes, so a screen can hand one choice to several buttons.
  */
 export function useEnhanceProviderChoice() {
   const { persistEnhanceProviderPreference, readEnhanceProviderPreference, autoEnhancePrompts } =
@@ -31,6 +32,7 @@ export function useEnhanceProviderChoice() {
     autoEnhancePrompts,
     status?.showManualEnhance,
   );
+  const canToggleEnhanceProvider = status?.canToggleProvider ?? false;
 
   const setEnhanceProvider = useCallback(
     (provider: EnhanceProvider) => {
@@ -40,13 +42,26 @@ export function useEnhanceProviderChoice() {
     [persistEnhanceProviderPreference],
   );
 
-  return {
-    hasGeminiApiKey,
-    hasLocalTextEncoder,
-    enhanceProvider,
-    canToggleEnhanceProvider: status?.canToggleProvider ?? false,
-    showManualEnhance,
-    setEnhanceProvider,
-    status,
-  };
+  return useMemo(
+    () => ({
+      hasGeminiApiKey,
+      hasLocalTextEncoder,
+      enhanceProvider,
+      canToggleEnhanceProvider,
+      showManualEnhance,
+      setEnhanceProvider,
+      status,
+    }),
+    [
+      hasGeminiApiKey,
+      hasLocalTextEncoder,
+      enhanceProvider,
+      canToggleEnhanceProvider,
+      showManualEnhance,
+      setEnhanceProvider,
+      status,
+    ],
+  );
 }
+
+export type EnhanceProviderChoice = ReturnType<typeof useEnhanceProviderChoice>;

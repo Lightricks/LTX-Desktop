@@ -109,3 +109,25 @@
     white-space: nowrap;
   }
 }
+
+/* The whole prompt, like the native title tooltip: small, plain, its descriptions on their own lines. */
+.promptTooltipPositioner {
+  z-index: 10000;
+}
+
+.promptTooltip {
+  box-sizing: border-box;
+  max-width: min(480px, 80vw);
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  padding: 4px 8px;
+  border: 1px solid #5c5c5c;
+  border-radius: 4px;
+  background: #2b2b2b;
+  color: #f2f2f2;
+  font: 12px/1.4 "Segoe UI", system-ui, sans-serif;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+}

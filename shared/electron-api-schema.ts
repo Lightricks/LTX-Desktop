@@ -5,6 +5,7 @@ import {
   type DeepLinkIntent,
   FETCHER_TOOL_SLUGS,
 } from "./deep-link.ts";
+import { trackEditorEventInput } from "./editor-analytics/schema.ts";
 import { EXPLORE_LORA_RECIPE_SEED_IDS } from "./explore-seed-filenames.ts";
 import { PACKAGED_SEED_KINDS, type PackagedSeedKind } from "./explore-seed-filenames.ts";
 
@@ -498,6 +499,11 @@ export const electronAPISchemas = {
   // First-install signal only. Main sends `launched` after the opt-out write.
   notifyInstallStarted: {
     input: z.object({}),
+    output: z.void(),
+  },
+  // Editor usage summary. Labels and buckets only; see shared/editor-analytics/schema.ts.
+  trackEditorEvent: {
+    input: trackEditorEventInput,
     output: z.void(),
   },
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
-from inference.types import ImageConditioningInput
+from inference.types import IcLoraSampler, ImageConditioningInput
 from inference.ic_lora_tiling import IcLoraTiling
 from inference.fast_video_pipeline.nag_config import NagConfig
 
@@ -52,5 +52,7 @@ class IcLoraPipeline(Protocol):
         conditioning_mask_path: str | None = None,
         chunk_pixel_frames: int | None = None,
         nag: NagConfig | None = None,
+        sampler: IcLoraSampler = "euler",
+        condition_on_source_audio: bool = False,
     ) -> None:
         ...

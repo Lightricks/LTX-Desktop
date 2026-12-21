@@ -52,7 +52,9 @@ from api_types import (
     IcLoraRecipeStoredParams,
     IcLoraSynthesizedStoredParams,
     IcLoraImageInput,
+    IcLoraMsrStoredParams,
     IcLoraSettings,
+    MSR_MAX_SUBJECTS,
     ImageConditioningInput,
     LTXLocalModelId,
     LTXVideoGenAspectRatio,
@@ -96,13 +98,16 @@ from runtime_config.ic_lora_job_budget import (
     catalog_preview_stills,
     dropped_duration_message_and_code,
     price_ic_lora_job,
+    price_msr_job,
 )
 from runtime_config.ic_lora_local_envelope import (
     effective_denoise_stage1,
     ic_lora_output_canvas,
 )
 from runtime_config.ic_lora_stage_mode import IcLoraStageMode, ic_lora_stage_mode
+from runtime_config.budget_decision import LoadMode
 from inference.ic_lora_tiling import DEFAULT_CARRY_FRAMES, IcLoraTiling, with_tiling_overrides
+from inference.msr.msr_pipeline_protocol import REFERENCE_FRAMES as MSR_REFERENCE_FRAMES
 from runtime_config.evict_retry import evict_retry_filter
 from runtime_config.memory_meter import (
     job_filter_machine_factor,
@@ -136,9 +141,15 @@ from services.features.ic_lora_recipes import (
     MAX_IC_LORA_INPUT_FRAMES,
     IcLoraRecipe,
     get_ic_lora_recipe,
+    is_msr_catalog_id,
 )
 from services.features.video import SYNTHESIZED_IC_LORA_EXECUTORS
-from services.features.video.job_common import denoise_canvas, resolve_job_local_model_id
+from services.features.video.ic_lora_msr_recipe import MsrGenerateRequest, msr_run_descriptions
+from services.features.video.job_common import (
+    denoise_canvas,
+    denoise_canvas_for,
+    resolve_job_local_model_id,
+)
 from services.lora_catalog import LoraCatalogProvider
 from services.records import AssetRecord
 from services.services_utils import FrameArray
@@ -160,6 +171,22 @@ _STAND_IN_SOURCE: dict[IcLoraRecipeResolution, tuple[int, int]] = {
     "1440p": (2560, 1440),
     "2160p": (3840, 2160),
 }
+
+# The budget prices every reference slot, so create and execute admit the same job whatever
+# the user picked.
+_MSR_REFERENCE_CLIPS = MSR_MAX_SUBJECTS + 1
+
+
+def _msr_output_canvas(canvas: tuple[int, int]) -> tuple[int, int]:
+    width, height, _ = ic_lora_output_canvas(
+        skip_stage_2=False,
+        resolution_factor=1.0,
+        input_width=canvas[0],
+        input_height=canvas[1],
+        resolution=TargetResolution(width=canvas[0], height=canvas[1]),
+        stage_2_ic_lora=True,
+    )
+    return width, height
 
 
 @dataclass(frozen=True)
@@ -245,6 +272,8 @@ def _resolve_settings(
         conditioning_strength=(
             base.conditioning_strength if req.conditioning_strength is None else req.conditioning_strength
         ),
+        sampler=base.sampler,
+        condition_on_source_audio=base.condition_on_source_audio,
     )
     return _with_requested_tiling(req, _with_high_res_plan(settings, high_res=high_res))
 
@@ -329,6 +358,7 @@ class IcLoraHandler(StateHandlerBase):
         ic_lora_id: str | None = None,
         stills: int = 0,
         tiling: IcLoraTiling | None = None,
+        msr_reference_clips: int | None = None,
     ) -> PricedJob:
         stage1_w, stage1_h = effective_denoise_stage1(
             canvas_width,
@@ -336,6 +366,17 @@ class IcLoraHandler(StateHandlerBase):
             skip_stage_2=stage_mode is IcLoraStageMode.SINGLE_STAGE,
             resolution_factor=resolution_factor,
         )
+        if msr_reference_clips is not None:
+            assert ic_lora_id is not None
+            return price_msr_job(
+                stage1_w,
+                stage1_h,
+                frame_count,
+                reference_clips=msr_reference_clips,
+                reference_clip_frames=MSR_REFERENCE_FRAMES,
+                job_filter=job_filter,
+                ic_lora_id=ic_lora_id,
+            )
         return price_ic_lora_job(
             stage1_w,
             stage1_h,
@@ -379,6 +420,27 @@ class IcLoraHandler(StateHandlerBase):
             allowance if allowance is not None else RiskAllowance.for_mode(job_filter.budget_mode),
         )
 
+    def _resident_transformer(self, stage_mode: IcLoraStageMode, load_mode: LoadMode) -> bool:
+        """Keep one transformer for both stages of a two-stage job that loads in full on CUDA.
+
+        Stage 2 then reuses the stage 1 weights instead of a second build. The budget picks a
+        full load only with headroom to spare, and the decode evicts the transformer first
+        (``diffvae_decode_vram``). A streaming load ignores residency upstream.
+        """
+        resident = (
+            stage_mode is not IcLoraStageMode.SINGLE_STAGE
+            and load_mode == "full_models_loading"
+            and self.config.device.type == "cuda"
+        )
+        logger.info(
+            "[ic-lora] resident transformer %s (stages=%s, load=%s, device=%s)",
+            "on" if resident else "off",
+            stage_mode.value,
+            load_mode,
+            self.config.device.type,
+        )
+        return resident
+
     def _ic_lora_job(
         self,
         canvas_width: int,
@@ -393,6 +455,7 @@ class IcLoraHandler(StateHandlerBase):
         total_only: bool = False,
         allow_evict_retry: bool = False,
         allowance: RiskAllowance | None = None,
+        msr_reference_clips: int | None = None,
     ) -> Admitted:
         """422, or admit this job: full vs stream, the chunk window, and any bet.
 
@@ -421,6 +484,7 @@ class IcLoraHandler(StateHandlerBase):
                 ic_lora_id=ic_lora_id,
                 stills=stills,
                 tiling=tiling,
+                msr_reference_clips=msr_reference_clips,
             )
 
         priced = price(job_filter)
@@ -709,6 +773,21 @@ class IcLoraHandler(StateHandlerBase):
         self._generation.update_progress("complete", 100, 1, 1)
         self._generation.complete_generation(str(output_path), ran=ran)
 
+    def _installed_lora_path(self, item: IcLoraCatalogItem, variant_id: str | None) -> Path:
+        if variant_id is not None:
+            variant = item.download.resolve_variant(variant_id)
+            if variant is None:
+                raise HTTPError(404, "UNKNOWN_DOWNLOAD_VARIANT")
+            candidate_filenames = [variant.filename]
+        else:
+            candidate_filenames = item.download.candidate_filenames()
+        lora_path = find_installed_ic_lora_path(
+            self.models_dir, item.id, candidate_filenames, item.requires_checkpoints
+        )
+        if lora_path is None:
+            raise HTTPError(409, "IC_LORA_NOT_DOWNLOADED")
+        return lora_path
+
     def generate_local_reserved(
         self,
         req: IcLoraGenerateRequest,
@@ -747,6 +826,166 @@ class IcLoraHandler(StateHandlerBase):
             panel_paths=panel_paths,
         )
 
+    def _msr_job(
+        self,
+        item: IcLoraCatalogItem,
+        canvas: tuple[int, int],
+        *,
+        duration: int,
+        fps: float,
+        allowance: RiskAllowance | None = None,
+        total_only: bool = False,
+        allow_evict_retry: bool = False,
+    ) -> tuple[int, int, int, Admitted]:
+        """The output size, the frame count and the admission of an MSR run."""
+        width, height = _msr_output_canvas(canvas)
+        frames = compute_num_frames(duration, int(fps))
+        admitted = self._ic_lora_job(
+            width,
+            height,
+            frame_count=frames,
+            stage_mode=IcLoraStageMode.STAGE_2_LORA,
+            resolution_factor=1.0,
+            ic_lora_id=item.id,
+            allowance=allowance,
+            total_only=total_only,
+            allow_evict_retry=allow_evict_retry,
+            msr_reference_clips=_MSR_REFERENCE_CLIPS,
+        )
+        return width, height, frames, admitted
+
+    def preflight_queued_msr_job(
+        self, *, recipe: IcLoraRecipe, item: IcLoraCatalogItem, stored: IcLoraMsrStoredParams
+    ) -> GenerationRisk | None:
+        """Create-time mirror of the MSR executor's prompt-length and budget gates."""
+        del recipe
+        self._refuse_msr_prompt_too_long(stored)
+        canvas = denoise_canvas(
+            resolve_job_local_model_id(self.models_dir, stored.model), stored, name=item.name
+        )
+        return self._msr_job(
+            item, canvas, duration=stored.duration, fps=stored.fps, total_only=True
+        )[3].risk
+
+    def _refuse_msr_prompt_too_long(self, stored: IcLoraMsrStoredParams) -> None:
+        """Refuse at create a script and descriptions the text encoder would cut short.
+
+        The run checks this again (a restored job never passed create). Only the tokenizer files
+        are read. Without a local encoder, or when they cannot be read, the run's check decides.
+        """
+        from inference.msr.msr_pipeline_protocol import MsrInputError
+        from inference.msr.pipeline import load_tokenizer
+        from inference.msr.prompt_relay import check_prompt_length
+
+        gemma_root = self._text.resolve_gemma_root(
+            model_id=resolve_job_local_model_id(self.models_dir, stored.model)
+        )
+        if gemma_root is None:
+            return
+        try:
+            tokenizer = load_tokenizer(gemma_root)
+        except (OSError, ValueError) as exc:
+            logger.warning("[msr] create-time prompt length check skipped: %s", exc)
+            return
+        try:
+            check_prompt_length(tokenizer, msr_run_descriptions(stored), stored.prompt)
+        except MsrInputError as exc:
+            raise HTTPError(422, str(exc), code="INVALID_GENERATION_SPEC") from exc
+
+    def generate_msr_reserved(
+        self,
+        req: MsrGenerateRequest,
+        *,
+        generation_id: str,
+        output_path: Path,
+        local_model_id: LTXLocalModelId,
+        seed: int,
+        allowance: RiskAllowance | None = None,
+    ) -> IcLoraGenerateResponse:
+        """Local-only Home/Remote Multiple Subject Reference run. The caller holds the GPU slot."""
+        from inference.msr.msr_pipeline_protocol import MsrInputError, MsrInputs
+        from inference.msr.pipeline import load_tokenizer
+        from inference.msr.prompt_relay import check_prompt_length, msr_prompt
+
+        self._require_local_generation_possible()
+        item = self._catalog.get_ic_lora(req.catalog_id)
+        if item is None:
+            raise HTTPError(404, "UNKNOWN_IC_LORA")
+        if not item.supports_family(ltx_catalog_family_for_model(local_model_id)):
+            raise HTTPError(422, "IC_LORA_UNSUPPORTED_MODEL")
+        lora_path = self._installed_lora_path(item, req.variant_id)
+        inputs = MsrInputs(
+            descriptions=req.descriptions,
+            script=req.script,
+            subjects=req.subject_paths,
+            scene=req.scene_path,
+            audio_refs=dict(req.audio_paths),
+            clip_seconds=float(req.duration),
+        )
+        prompt = msr_prompt(inputs.descriptions, inputs.script)
+        if not prompt.strip():
+            raise HTTPError(400, "Prompt is required for this IC-LoRA")
+        logger.info("[msr] generation started (ic_lora=%s)", item.id)
+        try:
+            # Before the budget gate, which can evict resident models, and before the load.
+            gemma_root = self._text.resolve_gemma_root(model_id=local_model_id)
+            if gemma_root is not None:
+                check_prompt_length(load_tokenizer(gemma_root), inputs.descriptions, inputs.script)
+            width, height, frames, admitted = self._msr_job(
+                item,
+                req.canvas,
+                duration=req.duration,
+                fps=req.fps,
+                allowance=allowance,
+                allow_evict_retry=True,
+            )
+            state = self._pipelines.load_msr(
+                str(lora_path),
+                req.lora_strength,
+                admitted.load.mode,
+                ltx_model_id=local_model_id,
+            )
+            self._generation.start_generation(
+                generation_id,
+                ran=admitted.envelope,
+                resident_transformer=self._resident_transformer(
+                    IcLoraStageMode.STAGE_2_LORA, admitted.load.mode
+                ),
+            )
+            self._generation.update_progress("loading_model", 5, 0, 1)
+            self._text.prepare_text_encoding(prompt, enhance_prompt=False, model_id=local_model_id)
+            self._generation.raise_if_cancelled()
+            self._generation.update_progress("inference", 15, 0, 1)
+            with log_heartbeat("msr inference"):
+                state.pipeline.generate(
+                    inputs,
+                    seed=seed,
+                    height=height,
+                    width=width,
+                    num_frames=frames,
+                    frame_rate=req.fps,
+                    output_path=str(output_path),
+                    mute_audio=req.audio_mode == "off",
+                )
+            self._complete_or_drop_cancelled(output_path, ran=admitted.envelope)
+            return IcLoraGenerateCompleteResponse(status="complete", video_path=str(output_path))
+        except HTTPError:
+            self._generation.fail_generation("IC-LoRA generation failed")
+            raise
+        except MsrInputError as exc:
+            # A reference or script the user can fix. The message names the slot. Any other
+            # ValueError (a checkpoint, a tensor shape) is an internal failure, below.
+            self._generation.fail_generation(str(exc))
+            raise HTTPError(400, str(exc)) from exc
+        except Exception as exc:
+            if is_cancel_exception(exc):
+                logger.info("Generation cancelled by user")
+                return IcLoraGenerateCancelledResponse(status="cancelled")
+            self._generation.fail_generation(str(exc))
+            raise HTTPError(500, f"Generation error: {exc}") from exc
+        finally:
+            self._text.clear_api_embeddings()
+
     def _generate_ic_lora(
         self,
         req: IcLoraGenerateRequest,
@@ -765,6 +1004,10 @@ class IcLoraHandler(StateHandlerBase):
         ic_lora = self._catalog.get_ic_lora(req.ic_lora_id)
         if ic_lora is None:
             raise HTTPError(404, "UNKNOWN_IC_LORA")
+        if is_msr_catalog_id(ic_lora.id):
+            raise HTTPError(
+                400, f"{ic_lora.name} runs only from its Home feature", code="IC_LORA_UNSUPPORTED_RECIPE"
+            )
         if not catalog_item_visible_for_installed_ltx(ic_lora.supported_models, self.models_dir):
             raise HTTPError(422, "IC_LORA_UNSUPPORTED_MODEL")
         if (
@@ -791,18 +1034,7 @@ class IcLoraHandler(StateHandlerBase):
             for img in req.images:
                 if not Path(img.path).exists():
                     raise HTTPError(400, f"Reference image not found: {img.path}")
-        if req.variant_id is not None:
-            variant = ic_lora.download.resolve_variant(req.variant_id)
-            if variant is None:
-                raise HTTPError(404, "UNKNOWN_DOWNLOAD_VARIANT")
-            candidate_filenames = [variant.filename]
-        else:
-            candidate_filenames = ic_lora.download.candidate_filenames()
-        lora_path = find_installed_ic_lora_path(
-            self.models_dir, ic_lora.id, candidate_filenames, ic_lora.requires_checkpoints
-        )
-        if lora_path is None:
-            raise HTTPError(409, "IC_LORA_NOT_DOWNLOADED")
+        lora_path = self._installed_lora_path(ic_lora, req.variant_id)
 
         if req.loop_fps is not None and req.loop_fps not in IC_LORA_SUPPORTED_FPS:
             raise HTTPError(400, f"loop_fps must be one of {IC_LORA_SUPPORTED_FPS}")
@@ -900,7 +1132,11 @@ class IcLoraHandler(StateHandlerBase):
                 stage_2_ic_lora=s.stage_2_ic_lora,
                 tiling=run_tiling,
             )
-            self._generation.start_generation(generation_id, ran=admitted.envelope)
+            self._generation.start_generation(
+                generation_id,
+                ran=admitted.envelope,
+                resident_transformer=self._resident_transformer(stage_mode, job.mode),
+            )
             self._generation.update_progress("loading_model", 5, 0, 1)
 
             input_artifact = MediaArtifact(path=req.input_path, kind=ic_lora.input.kind)
@@ -1008,6 +1244,8 @@ class IcLoraHandler(StateHandlerBase):
                     mute_audio=s.audio_mode == "off",
                     conditioning_mask_path=control.mask_path,
                     nag=nag,
+                    sampler=s.sampler,
+                    condition_on_source_audio=s.condition_on_source_audio,
                 )
             self._complete_or_drop_cancelled(output_path, ran=admitted.envelope)
             return IcLoraGenerateCompleteResponse(status="complete", video_path=str(output_path))
@@ -1582,8 +1820,10 @@ class IcLoraHandler(StateHandlerBase):
         """
         recipe = get_ic_lora_recipe(recipe_id)
         item = None if recipe is None else self._catalog.get_ic_lora(recipe.catalog_id)
-        if recipe is None or recipe.kind != "video" or item is None:
+        if recipe is None or recipe.kind not in ("video", "msr") or item is None:
             raise HTTPError(404, "UNKNOWN_IC_LORA")
+        if recipe.kind == "msr":
+            return self._msr_recipe_memory(item, req)
         job_filter = self._local_job_filter(total_only=True)
         local_model_id = resolve_job_local_model_id(self.models_dir, req.model)
         base = item.default_settings
@@ -1687,6 +1927,48 @@ class IcLoraHandler(StateHandlerBase):
             selected=selected,
         )
 
+    def _msr_recipe_memory(
+        self, item: IcLoraCatalogItem, req: IcLoraRecipeMemoryRequest
+    ) -> IcLoraRecipeMemoryResponse:
+        """The MSR form's ask for ``shape``, priced as ``_msr_job`` prices the run. No cell fits."""
+        job_filter = self._local_job_filter(total_only=True)
+        selected = None
+        shape = req.shape
+        if shape is not None:
+            local_model_id = resolve_job_local_model_id(self.models_dir, req.model)
+            try:
+                canvas = denoise_canvas_for(
+                    req.resolution, shape.aspectRatio, name=item.name, local_model_id=local_model_id
+                )
+            except HTTPError:
+                canvas = None
+            if canvas is not None:
+                width, height = _msr_output_canvas(canvas)
+                priced = self._price_ic_lora(
+                    width,
+                    height,
+                    frame_count=compute_num_frames(shape.duration, int(shape.fps)),
+                    stage_mode=IcLoraStageMode.STAGE_2_LORA,
+                    resolution_factor=1.0,
+                    job_filter=job_filter,
+                    ic_lora_id=item.id,
+                    msr_reference_clips=_MSR_REFERENCE_CLIPS,
+                )
+                loads = admits_within_device_memory(priced, job_filter.budget_mode)
+                selected = job_memory_ask(
+                    priced,
+                    route=budget_route("iclora", job_filter.profile),
+                    system=job_filter.profile.system,
+                    machine_factor=job_filter_machine_factor(job_filter) if loads else None,
+                    conv_vae=job_filter.conv_vae,
+                )
+        return IcLoraRecipeMemoryResponse(
+            memory=memory_capacity(job_filter),
+            max_input_frames=MAX_IC_LORA_INPUT_FRAMES,
+            cells=[],
+            selected=selected,
+        )
+
     def preflight_queued_synthesized_job(
         self,
         *,
@@ -1703,7 +1985,7 @@ class IcLoraHandler(StateHandlerBase):
         canvas_w, canvas_h = denoise_canvas(
             resolve_job_local_model_id(self.models_dir, stored.model), stored, name=item.name
         )
-        if recipe.kind == "video":
+        if recipe.kind == "video" or recipe.kind == "msr":
             raise ValueError(f"IC-LoRA recipe '{recipe.recipe_id}' has no synthesized control file")
         request = SYNTHESIZED_IC_LORA_EXECUTORS[recipe.kind].generate_request(
             recipe, stored, (canvas_w, canvas_h)
@@ -1866,7 +2148,11 @@ class IcLoraHandler(StateHandlerBase):
                 t_load_end = time.perf_counter()
                 logger.info("[ic-lora] Pipeline load: %.2fs", t_load_end - t_load_start)
 
-                self._generation.start_generation(generation_id, ran=admitted.envelope)
+                self._generation.start_generation(
+                    generation_id,
+                    ran=admitted.envelope,
+                    resident_transformer=self._resident_transformer(settings.stage_mode, job.mode),
+                )
                 self._generation.update_progress("loading_model", 5, 0, 1)
 
                 encoding_method = "local" if self._text.should_use_local_encoding() else "api"
@@ -1981,6 +2267,8 @@ class IcLoraHandler(StateHandlerBase):
                         ),
                         mute_audio=settings.audio_mode == "off",
                         nag=nag,
+                        sampler=settings.sampler,
+                        condition_on_source_audio=settings.condition_on_source_audio,
                     )
                 t_inference_end = time.perf_counter()
                 logger.info("[ic-lora] Inference: %.2fs", t_inference_end - t_inference_start)

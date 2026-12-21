@@ -52,6 +52,7 @@ from api_types_lora import (
 )
 from assistant_limits import ASSISTANT_LIMITS
 from inference.frame_math import compute_num_frames
+from inference.msr.script_segments import require_shots
 from runtime_config.eta import EtaBasis, EtaFeature
 from runtime_config.reject_reasons import (
     BudgetMode,
@@ -83,6 +84,7 @@ from inference.types import (
     DEFAULT_EDIT_CONTEXT_MODE,
     EditContextMode,
     ExtendMode,
+    IcLoraSampler,
     ImageConditioningInput as ImageConditioningInput,
     LTXLocalModelId,
     REFERENCE_STILL_FRAME_IDX as REFERENCE_STILL_FRAME_IDX,
@@ -967,6 +969,16 @@ class KeyframeRef(BaseModel):
 # rewrite a rewrite. Editing the prompt returns it to "typed".
 PromptProvenance: TypeAlias = Literal["typed", "enhanced"]
 
+# Which screen asked for a direct generation, for the `surface` analytics label only.
+# "legacy-video-editor" is EDITOR_SURFACE in shared/editor-analytics/contract.ts.
+DirectGenerationSurface: TypeAlias = Literal["genspace", "legacy-video-editor"]
+
+# What a Create with AI image is for. A preset steers the text-to-image rewrite toward one kind of
+# reference image. The table behind it is ``IMAGE_PRESETS`` in ``services/prompt_enhancement``.
+ImagePreset: TypeAlias = Literal["msr-character", "msr-object", "msr-clothing", "msr-background"]
+# A Multiple Subject Reference subject: a character acts, an object is held or worn.
+MsrRole: TypeAlias = Literal["character", "object"]
+
 
 class GenerateVideoRequest(NagParams):
     model_config = ConfigDict(strict=True)
@@ -987,6 +999,7 @@ class GenerateVideoRequest(NagParams):
     aspectRatio: LTXVideoGenAspectRatio = "16:9"
     seed: int | None = None
     loras: list[LoraEntry] = Field(default_factory=list[LoraEntry])
+    analyticsSurface: DirectGenerationSurface = "genspace"
 
     @model_validator(mode="after")
     def _require_prompt_or_start_image(self) -> "GenerateVideoRequest":
@@ -1009,6 +1022,7 @@ class GenerateImageRequest(BaseModel):
     numImages: int = Field(default=1, ge=1)
     imagePath: str | None = None
     strength: float = Field(default=0.6, ge=0.0, le=1.0)
+    analyticsSurface: DirectGenerationSurface = "genspace"
 
 
 def _default_model_types() -> set[ModelCheckpointID]:
@@ -1185,8 +1199,9 @@ class IcLoraGenerateRequest(BaseModel):
     # multiple of 64. Sentinel 0 = "source dimensions": ignore the multiplier and
     # size the output to the input video's resolution (see ic_lora_handler).
     resolution_factor: float | None = Field(default=None, ge=0.0, le=2.0)
-    # Audio: "generated" = model audio from the prompt (current default); "source" =
-    # mux the input clip's soundtrack (transformation LoRAs); "off" = no audio.
+    # Audio: "generated" = model audio from the prompt (current default); "source" = the
+    # input clip's soundtrack, frozen conditioning when it covers the clip, else muxed
+    # (transformation LoRAs); "off" = no audio.
     audio_mode: IcLoraAudioMode | None = None
     # LoRA adapter merge weight (baked at load time). Bounded to [0, 2] to match the
     # desktop IC-LoRA strength control (same practical ceiling as the plain-LoRA UI slider).
@@ -1548,6 +1563,13 @@ class IcLoraSettings(BaseModel):
     audio_mode: IcLoraAudioMode = "generated"
     lora_strength: float = Field(default=1.0, ge=0.0, le=2.0)
     conditioning_strength: float = 1.0
+    # Catalog only: a request cannot set it. "euler_ancestral" samples every stage with
+    # ancestral Euler, the sampler ltxv-api runs Layout To Render with.
+    sampler: IcLoraSampler = "euler"
+    # Catalog only: a request cannot set it. With audio_mode "source", a source track that
+    # covers the clip is frozen audio conditioning on every stage, so the motion follows it
+    # (Layout To Render). Off, the source track is only muxed into the output.
+    condition_on_source_audio: bool = False
 
     @property
     def stage_mode(self) -> IcLoraStageMode:
@@ -1893,9 +1915,13 @@ class EnhancePromptRequest(BaseModel):
     # imagePath's presence distinguishes editing (img2img) from generation, same convention as
     # video's t2v/i2v split.
     mediaType: Literal["video", "image"] = "video"
+    # The text-to-image preset an image Enhance steers by. Only for a new image, not an edit.
+    preset: ImagePreset | None = None
 
     @model_validator(mode="after")
     def _check_selection_is_mutually_exclusive(self) -> "EnhancePromptRequest":
+        if self.preset is not None and (self.mediaType != "image" or self.imagePath):
+            raise ValueError("preset only applies to a new image (mediaType='image', no imagePath)")
         selected = [
             bool(self.loraCatalogIds),
             bool(self.customLoraIds),
@@ -1991,6 +2017,60 @@ class EnhancePromptResponse(BaseModel):
     enhancedPrompt: str
 
 
+class DescribeMsrReferencesRequest(BaseModel):
+    """The reference images to describe, in slot order: the subjects, then the scene.
+
+    Fill sends the images whose boxes are empty; a box's refresh sends its one image.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    subjectAssetIds: list[str] = Field(default_factory=lambda: [], max_length=4)
+    sceneAssetId: str | None = None
+    provider: Literal["local", "api"] = "local"
+
+    @model_validator(mode="after")
+    def _has_an_image(self) -> "DescribeMsrReferencesRequest":
+        if not self.subjectAssetIds and self.sceneAssetId is None:
+            raise ValueError("Send at least one image")
+        return self
+
+
+class DescribeMsrReferencesResponse(BaseModel):
+    """One description per subject sent, in order, the scene's, and the run's art style.
+
+    No line carries a role word or the style. ``roles`` is the role the Create with AI preset
+    that made each subject fixes, or None when the user picks it.
+    """
+
+    model_config = ConfigDict(strict=True)
+    subjects: list[str]
+    scene: str | None = None
+    style: str | None = None
+    roles: list[MsrRole | None]
+
+
+class EnhanceMsrScriptRequest(BaseModel):
+    """The Descriptions and the script of a Multiple Subject Reference run."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    descriptions: str = Field(default="", max_length=4000)
+    script: NonEmptyPrompt = Field(max_length=4000)
+    provider: Literal["local", "api"] = "local"
+    # The clip length, so the rewrite can give each shot a length that adds up to it.
+    seconds: float | None = Field(default=None, gt=0, le=60)
+    # Each subject's role, so the rewrite neither places a thing like a character nor frames it in a two-shot.
+    roles: list[MsrRole] | None = Field(default=None, max_length=4)
+
+
+class EnhanceMsrScriptResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+    script: str
+    # Set when no rewrite was usable and the script was only tidied, for the form to show.
+    note: str | None = None
+
+
 class PromptEnhancerStatusResponse(BaseModel):
     """Availability for the Explore Enhance control. Does not expose API keys or paths."""
 
@@ -2005,6 +2085,9 @@ class PromptEnhancerStatusResponse(BaseModel):
     nagUnavailableReasonByFeature: dict[str, str] = Field(default_factory=dict)
     # The Desktop setting that shows the per-run NAG strength row; Remote follows it.
     showNagStrengthControls: bool = False
+    # False when generation encodes prompts through the LTX API. Prompt Relay needs the local
+    # encoder's token layout, so an MSR script then runs as one shot.
+    localTextEncoding: bool = True
 
 
 class IcLoraListItem(BaseModel):
@@ -2450,6 +2533,9 @@ class _TextToImageFields(BaseModel):
 
     prompt: NonEmptyPrompt = Field(max_length=4000)
     promptProvenance: PromptProvenance = "typed"
+    # The kind of reference image this is. The rewrite is steered by it, and its layout sentence
+    # is added after the rewrite.
+    preset: ImagePreset | None = None
     width: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
     height: int = Field(default=1024, ge=IMAGE_MIN_SIDE, le=IMAGE_MAX_SIDE)
     seed: int | None = None
@@ -2942,11 +3028,22 @@ class IcLoraRecipeMemorySource(BaseModel):
     frames: int = Field(gt=0, le=10000)
 
 
+class IcLoraRecipeMemoryShape(BaseModel):
+    """The clip a recipe with no source clip makes (Multiple Subject Reference)."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    aspectRatio: LTXVideoGenAspectRatio
+    duration: LTXVideoGenDuration
+    fps: float = Field(gt=0)
+
+
 class IcLoraRecipeMemoryRequest(BaseModel):
     """Memory advice for a Home video recipe, before and after a clip is picked.
 
     ``cells`` are the output cells the form offers. Without ``source`` each is priced for a 16:9
     clip of that size. ``resolution`` is the selected cell, priced for ``source`` when given.
+    ``shape`` replaces ``source`` for a recipe with no source clip.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -2957,6 +3054,7 @@ class IcLoraRecipeMemoryRequest(BaseModel):
     audioMode: IcLoraAudioMode | None = None
     scale: float | None = Field(default=None, ge=0.0, le=2.0)
     source: IcLoraRecipeMemorySource | None = None
+    shape: IcLoraRecipeMemoryShape | None = None
     # The Advanced choices of the form, as in the create body. None is Auto. The advice then
     # prices the same tiling the run uses.
     tilingOverlap: float | None = Field(default=None, ge=MIN_TILE_OVERLAP, le=MAX_TILE_OVERLAP)
@@ -3215,11 +3313,90 @@ class CreateIcLoraTrackRequest(BaseModel):
     contract_version: int = Field(default=1, ge=1)
 
 
+# The MSR LoRA takes four subject images (pic1 to pic4) and two voice clips. A voice clip
+# sits in the audio window of its own subject, and any two subjects can carry one.
+MSR_MAX_SUBJECTS = 4
+MSR_MAX_AUDIO_REFERENCES = 2
+MSR_MAX_DESCRIPTIONS_CHARS = 4000
+MSR_MAX_STYLE_CHARS = 200
+# The script Enhance accepts. The run also checks the token count of descriptions and script
+# together against the text encoder, which keeps only its first 1024 tokens.
+MSR_MAX_SCRIPT_CHARS = 4000
+
+
+class IcLoraMsrSubject(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    image: InputAssetRef
+    audio: InputAssetRef | None = None
+
+
+class IcLoraMsrParams(IcLoraRecipeParams, _IcLoraSheetShape):
+    """Params of the Multiple Subject Reference recipe. ``prompt`` is the script.
+
+    ``|`` splits the script into Prompt Relay segments, each one an equal share of the clip.
+    ``descriptions`` is the global text that names each reference (``Image 1: ...``).
+    """
+
+    prompt: str = Field(default="", max_length=MSR_MAX_SCRIPT_CHARS)
+    descriptions: str = Field(default="", max_length=MSR_MAX_DESCRIPTIONS_CHARS)
+    # Set by a run made with role toggles: one role per subject, and the art style. The run's
+    # Descriptions are then composed from them when it runs. None for older runs, whose
+    # ``descriptions`` is already the text the model reads.
+    roles: list[MsrRole] | None = Field(default=None, max_length=MSR_MAX_SUBJECTS)
+    style: str | None = Field(default=None, max_length=MSR_MAX_STYLE_CHARS)
+
+    @field_validator("prompt")
+    @classmethod
+    def _script_has_a_shot(cls, value: str) -> str:
+        return require_shots(value)
+
+
+class IcLoraMsrStoredParams(IcLoraSynthesizedStoredParams):
+    """Validated again when a stored job runs or retries, with the same shot parser as create."""
+
+    descriptions: str = Field(default="", max_length=MSR_MAX_DESCRIPTIONS_CHARS)
+    # Set by a run made with role toggles: one role per subject, and the art style. The run's
+    # Descriptions are then composed from them when it runs. None for older runs, whose
+    # ``descriptions`` is already the text the model reads.
+    roles: list[MsrRole] | None = Field(default=None, max_length=MSR_MAX_SUBJECTS)
+    style: str | None = Field(default=None, max_length=MSR_MAX_STYLE_CHARS)
+
+    @field_validator("prompt")
+    @classmethod
+    def _script_has_a_shot(cls, value: str) -> str:
+        return require_shots(value)
+
+
+class IcLoraMsrInputs(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    subjects: list[IcLoraMsrSubject] = Field(min_length=1, max_length=MSR_MAX_SUBJECTS)
+    # The scene. The LoRA reads it as the last reference slot.
+    scene: InputAssetRef | None = None
+
+    @model_validator(mode="after")
+    def _at_most_two_voices(self) -> "IcLoraMsrInputs":
+        if sum(subject.audio is not None for subject in self.subjects) > MSR_MAX_AUDIO_REFERENCES:
+            raise ValueError(f"At most {MSR_MAX_AUDIO_REFERENCES} subjects can have a voice clip")
+        return self
+
+
+class CreateIcLoraMsrRequest(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    params: IcLoraMsrParams
+    inputs: IcLoraMsrInputs
+    contract_version: int = Field(default=1, ge=1)
+
+
 def _ic_lora_create_kind(value: object) -> str:
     if isinstance(value, CreateIcLoraSheetRequest):
         return "sheet"
     if isinstance(value, CreateIcLoraTrackRequest):
         return "track"
+    if isinstance(value, CreateIcLoraMsrRequest):
+        return "msr"
     if isinstance(value, dict):
         inputs = cast(dict[str, object], value).get("inputs")
         if isinstance(inputs, dict):
@@ -3227,15 +3404,19 @@ def _ic_lora_create_kind(value: object) -> str:
                 return "sheet"
             if "paths" in cast(dict[str, object], inputs):
                 return "track"
+            if "subjects" in cast(dict[str, object], inputs):
+                return "msr"
     return "video"
 
 
-# One create route takes every body. A body with `inputs.images` is a sheet body and one
-# with `inputs.paths` is a track body. Every other body is a video body, so a sheet or track
-# request that sends neither key fails as a video body that lacks `inputs.video`.
+# One create route takes every body. A body with `inputs.images` is a sheet body, one with
+# `inputs.paths` is a track body and one with `inputs.subjects` is an MSR body. Every other
+# body is a video body, so a request that sends none of these keys fails as a video body
+# that lacks `inputs.video`.
 IcLoraRecipeCreate: TypeAlias = Annotated[
     Annotated[CreateIcLoraRecipeRequest, Tag("video")]
     | Annotated[CreateIcLoraSheetRequest, Tag("sheet")]
-    | Annotated[CreateIcLoraTrackRequest, Tag("track")],
+    | Annotated[CreateIcLoraTrackRequest, Tag("track")]
+    | Annotated[CreateIcLoraMsrRequest, Tag("msr")],
     Discriminator(_ic_lora_create_kind),
 ]

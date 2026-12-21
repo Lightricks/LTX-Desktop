@@ -1913,6 +1913,29 @@
         "title": "CreateExtendRequest",
         "type": "object"
       },
+      "CreateIcLoraMsrRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/IcLoraMsrInputs"
+          },
+          "params": {
+            "$ref": "#/components/schemas/IcLoraMsrParams"
+          }
+        },
+        "required": [
+          "params",
+          "inputs"
+        ],
+        "title": "CreateIcLoraMsrRequest",
+        "type": "object"
+      },
       "CreateIcLoraRecipeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3018,6 +3041,100 @@
         "title": "DescribeCheckpointsResponse",
         "type": "object"
       },
+      "DescribeMsrReferencesRequest": {
+        "additionalProperties": false,
+        "description": "The reference images to describe, in slot order: the subjects, then the scene.\n\nFill sends the images whose boxes are empty; a box's refresh sends its one image.",
+        "properties": {
+          "provider": {
+            "default": "local",
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "sceneAssetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sceneassetid"
+          },
+          "subjectAssetIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Subjectassetids",
+            "type": "array"
+          }
+        },
+        "title": "DescribeMsrReferencesRequest",
+        "type": "object"
+      },
+      "DescribeMsrReferencesResponse": {
+        "description": "One description per subject sent, in order, the scene's, and the run's art style.\n\nNo line carries a role word or the style. ``roles`` is the role the Create with AI preset\nthat made each subject fixes, or None when the user picks it.",
+        "properties": {
+          "roles": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "character",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects",
+          "roles"
+        ],
+        "title": "DescribeMsrReferencesResponse",
+        "type": "object"
+      },
       "DownloadProgressCompleteResponse": {
         "properties": {
           "status": {
@@ -4067,6 +4184,94 @@
         "title": "EditPreflightSource",
         "type": "object"
       },
+      "EnhanceMsrScriptRequest": {
+        "additionalProperties": false,
+        "description": "The Descriptions and the script of a Multiple Subject Reference run.",
+        "properties": {
+          "descriptions": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Descriptions",
+            "type": "string"
+          },
+          "provider": {
+            "default": "local",
+            "enum": [
+              "local",
+              "api"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "character",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          },
+          "script": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Script",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 60.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "script"
+        ],
+        "title": "EnhanceMsrScriptRequest",
+        "type": "object"
+      },
+      "EnhanceMsrScriptResponse": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "script": {
+            "title": "Script",
+            "type": "string"
+          }
+        },
+        "required": [
+          "script"
+        ],
+        "title": "EnhanceMsrScriptResponse",
+        "type": "object"
+      },
       "EnhancePromptRequest": {
         "description": "Regular-LoRA, IC-LoRA, and built-in conditioning-type selection are mutually exclusive UI\nsurfaces — a request never carries more than one of loraCatalogIds/customLoraIds/icLoraId/conditioningType.",
         "properties": {
@@ -4249,6 +4454,23 @@
               }
             ],
             "title": "Negativeprompt"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "msr-character",
+                  "msr-object",
+                  "msr-clothing",
+                  "msr-background"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
           },
           "prompt": {
             "title": "Prompt",
@@ -5069,6 +5291,15 @@
       },
       "GenerateImageRequest": {
         "properties": {
+          "analyticsSurface": {
+            "default": "genspace",
+            "enum": [
+              "genspace",
+              "legacy-video-editor"
+            ],
+            "title": "Analyticssurface",
+            "type": "string"
+          },
           "height": {
             "default": 1024,
             "minimum": 16.0,
@@ -5337,6 +5568,15 @@
       "GenerateVideoRequest": {
         "additionalProperties": false,
         "properties": {
+          "analyticsSurface": {
+            "default": "genspace",
+            "enum": [
+              "genspace",
+              "legacy-video-editor"
+            ],
+            "title": "Analyticssurface",
+            "type": "string"
+          },
           "aspectRatio": {
             "default": "16:9",
             "enum": [
@@ -7507,6 +7747,284 @@
         "title": "IcLoraMaxWindowPreflightCell",
         "type": "object"
       },
+      "IcLoraMsrInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputAssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/IcLoraMsrSubject"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects"
+        ],
+        "title": "IcLoraMsrInputs",
+        "type": "object"
+      },
+      "IcLoraMsrParams": {
+        "additionalProperties": false,
+        "description": "Params of the Multiple Subject Reference recipe. ``prompt`` is the script.\n\n``|`` splits the script into Prompt Relay segments, each one an equal share of the clip.\n``descriptions`` is the global text that names each reference (``Image 1: ...``).",
+        "properties": {
+          "aspectRatio": {
+            "enum": [
+              "21:9",
+              "16:9",
+              "3:2",
+              "4:3",
+              "1:1",
+              "4:5",
+              "9:16"
+            ],
+            "title": "Aspectratio",
+            "type": "string"
+          },
+          "audioMode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "source",
+                  "generated",
+                  "off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audiomode"
+          },
+          "descriptions": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Descriptions",
+            "type": "string"
+          },
+          "duration": {
+            "enum": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20
+            ],
+            "title": "Duration",
+            "type": "integer"
+          },
+          "fps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "model": {
+            "enum": [
+              "ltx-2.3-fast",
+              "ltx-2.5-fast"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "nagAlpha": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nagalpha"
+          },
+          "nagScale": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nagscale"
+          },
+          "nagTau": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nagtau"
+          },
+          "negativePrompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Negativeprompt",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "promptProvenance": {
+            "default": "typed",
+            "enum": [
+              "typed",
+              "enhanced"
+            ],
+            "title": "Promptprovenance",
+            "type": "string"
+          },
+          "resolution": {
+            "default": "720p",
+            "enum": [
+              "270p",
+              "360p",
+              "540p",
+              "720p",
+              "1080p",
+              "1440p",
+              "2160p"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "character",
+                    "object"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Style"
+          },
+          "variantId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variantid"
+          }
+        },
+        "required": [
+          "duration",
+          "aspectRatio",
+          "model"
+        ],
+        "title": "IcLoraMsrParams",
+        "type": "object"
+      },
+      "IcLoraMsrSubject": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InputAssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "$ref": "#/components/schemas/InputAssetRef"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "IcLoraMsrSubject",
+        "type": "object"
+      },
       "IcLoraPreflightCell": {
         "additionalProperties": false,
         "description": "Verdict for one duration. ``message``/``code`` are None when ``ok``;\notherwise the exact refusal Generate would return for this input.",
@@ -7782,7 +8300,7 @@
       },
       "IcLoraRecipeMemoryRequest": {
         "additionalProperties": false,
-        "description": "Memory advice for a Home video recipe, before and after a clip is picked.\n\n``cells`` are the output cells the form offers. Without ``source`` each is priced for a 16:9\nclip of that size. ``resolution`` is the selected cell, priced for ``source`` when given.",
+        "description": "Memory advice for a Home video recipe, before and after a clip is picked.\n\n``cells`` are the output cells the form offers. Without ``source`` each is priced for a 16:9\nclip of that size. ``resolution`` is the selected cell, priced for ``source`` when given.\n``shape`` replaces ``source`` for a recipe with no source clip.",
         "properties": {
           "audioMode": {
             "anyOf": [
@@ -7875,6 +8393,16 @@
             ],
             "title": "Scale"
           },
+          "shape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IcLoraRecipeMemoryShape"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source": {
             "anyOf": [
               {
@@ -7957,6 +8485,55 @@
         "title": "IcLoraRecipeMemoryResponse",
         "type": "object"
       },
+      "IcLoraRecipeMemoryShape": {
+        "additionalProperties": false,
+        "description": "The clip a recipe with no source clip makes (Multiple Subject Reference).",
+        "properties": {
+          "aspectRatio": {
+            "enum": [
+              "21:9",
+              "16:9",
+              "3:2",
+              "4:3",
+              "1:1",
+              "4:5",
+              "9:16"
+            ],
+            "title": "Aspectratio",
+            "type": "string"
+          },
+          "duration": {
+            "enum": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20
+            ],
+            "title": "Duration",
+            "type": "integer"
+          },
+          "fps": {
+            "exclusiveMinimum": 0.0,
+            "title": "Fps",
+            "type": "number"
+          }
+        },
+        "required": [
+          "aspectRatio",
+          "duration",
+          "fps"
+        ],
+        "title": "IcLoraRecipeMemoryShape",
+        "type": "object"
+      },
       "IcLoraRecipeMemorySource": {
         "additionalProperties": false,
         "description": "The picked clip: its file size and its frames at the output rate.",
@@ -8000,6 +8577,11 @@
             "title": "Audio Mode",
             "type": "string"
           },
+          "condition_on_source_audio": {
+            "default": false,
+            "title": "Condition On Source Audio",
+            "type": "boolean"
+          },
           "conditioning_strength": {
             "default": 1.0,
             "title": "Conditioning Strength",
@@ -8018,6 +8600,15 @@
             "minimum": 0.0,
             "title": "Resolution Factor",
             "type": "number"
+          },
+          "sampler": {
+            "default": "euler",
+            "enum": [
+              "euler",
+              "euler_ancestral"
+            ],
+            "title": "Sampler",
+            "type": "string"
           },
           "skip_stage_2": {
             "default": false,
@@ -11932,6 +12523,11 @@
             "title": "Localenhancementsupported",
             "type": "boolean"
           },
+          "localTextEncoding": {
+            "default": true,
+            "title": "Localtextencoding",
+            "type": "boolean"
+          },
           "nagUnavailableReason": {
             "anyOf": [
               {
@@ -13117,6 +13713,23 @@
             "minimum": 256.0,
             "title": "Height",
             "type": "integer"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "msr-character",
+                  "msr-object",
+                  "msr-clothing",
+                  "msr-background"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preset"
           },
           "prompt": {
             "maxLength": 4000,
@@ -16973,6 +17586,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/CreateIcLoraTrackRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateIcLoraMsrRequest"
                   }
                 ],
                 "title": "Req"
@@ -19183,10 +19799,136 @@
         ]
       }
     },
+    "/api/msr/describe-references": {
+      "post": {
+        "description": "POST /api/msr/describe-references: write the Descriptions block from the reference images.",
+        "operationId": "route_describe_msr_references_api_msr_describe_references_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeMsrReferencesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribeMsrReferencesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Describe Msr References",
+        "tags": [
+          "prompt-enhancement"
+        ]
+      }
+    },
+    "/api/msr/enhance-script": {
+      "post": {
+        "description": "POST /api/msr/enhance-script: rewrite the script of a Multiple Subject Reference run.",
+        "operationId": "route_enhance_msr_script_api_msr_enhance_script_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnhanceMsrScriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnhanceMsrScriptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Enhance Msr Script",
+        "tags": [
+          "prompt-enhancement"
+        ]
+      }
+    },
     "/api/prompt-enhancer": {
       "get": {
         "description": "GET /api/prompt-enhancer.",
         "operationId": "route_prompt_enhancer_api_prompt_enhancer_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ltx-2.3-fast",
+                    "ltx-2.5-fast"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

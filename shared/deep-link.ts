@@ -21,6 +21,7 @@ export const FETCHER_TOOL_SLUGS = [
   "refine-details",
   "motion-track",
   "video-guide",
+  "multi-subject-reference",
   "cozy-felt",
   "claymation",
   "fantasy-painterly",

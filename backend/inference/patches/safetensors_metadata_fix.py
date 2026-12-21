@@ -5,7 +5,7 @@ reserves copy-on-write commit charge equal to the file size. For a 22GB
 checkpoint, this reserves 22GB of commit charge just to read a small JSON
 header. Under memory pressure, this causes "paging file too small" errors.
 
-ltx-core 1.6.0 reads checkpoint headers and weights itself (``CheckpointReader``,
+ltx-core 1.6.0 through 1.6.3 read checkpoint headers and weights itself (``CheckpointReader``,
 positional reads), so the model-loading and FP8 scale reads no longer need this
 patch. The reads below still go through ``safe_open`` upstream and are replaced
 with direct file reads that parse the safetensors header without mmap or commit

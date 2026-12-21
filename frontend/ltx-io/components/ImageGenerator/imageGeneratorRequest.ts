@@ -10,6 +10,10 @@ import type { ImageProvider } from "./imageProviderAvailability";
 
 export type CreateTextToImageRequest = components["schemas"]["CreateTextToImageRequest"];
 
+/** What an image is for. The backend steers the rewrite by it. See `IMAGE_PRESETS` in the backend. */
+export type ImagePresetId = NonNullable<CreateTextToImageRequest["params"]["preset"]>;
+export type ImagePresetOption = { id: ImagePresetId; label: string };
+
 /** The picker order. It follows the feature forms: 16:9 and 9:16 first, then 4:3, then 1:1. */
 export const IMAGE_ASPECTS = ["16:9", "9:16", "4:3", "3:4", "1:1"] as const;
 export type ImageAspect = (typeof IMAGE_ASPECTS)[number];
@@ -74,6 +78,7 @@ export type ImageGeneratorSubmission = {
   provenance: PromptProvenance;
   size: { width: number; height: number };
   provider: ImageProvider;
+  preset?: ImagePresetId;
 };
 
 /** No seed: each request draws its own, which also varies the backend rewrite. */
@@ -84,6 +89,7 @@ export function buildTextToImageRequest(input: ImageGeneratorSubmission): Create
       prompt: input.prompt,
       promptProvenance: input.provenance,
       provider: input.provider,
+      ...(input.preset ? { preset: input.preset } : {}),
       ...input.size,
     },
   };

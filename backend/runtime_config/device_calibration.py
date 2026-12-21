@@ -18,7 +18,7 @@ from runtime_config.budget_evidence import JobShape
 from runtime_config.measured_cells import BudgetFeature
 
 # Bump with ltx-core / ltx-pipelines or a law refit: old proofs stop counting.
-CALIBRATION_EPOCH: Final = 2
+CALIBRATION_EPOCH: Final = 3
 # Unmeasured (D7): the 1080p retake ladder ran clean about 1.3 GiB under free
 # and paged about 0.4 GiB over, so the line sits between them.
 PAGING_MARGIN_BYTES: Final = 1 * 1024**3
@@ -53,6 +53,8 @@ class EnvelopePoint:
     canvas_px: int
     windows: int
     tiles: int = field(default=1, compare=False)
+    # Not stored: the frontier keeps no split, so an MSR row never sets the machine factor.
+    reference_tokens: float = field(default=0.0, compare=False)
 
     def within(self, other: EnvelopePoint) -> bool:
         """Every axis at or under ``other``'s, so an equal re-run is covered."""
@@ -150,6 +152,7 @@ def envelope_for(shape: JobShape, load_mode: LoadMode, priced_gib: float) -> Job
             canvas_px=shape.canvas_px,
             windows=shape.windows,
             tiles=shape.tiles,
+            reference_tokens=shape.reference_tokens,
         ),
         priced_gib=priced_gib,
     )

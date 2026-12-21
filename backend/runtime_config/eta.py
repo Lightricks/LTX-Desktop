@@ -527,7 +527,13 @@ def _envelope_tokens(
     seq: float,
     canvas_px: int,
     windows: int,
+    reference_tokens: float = 0.0,
 ) -> tuple[list[tuple[float, float, float]], float, bool]:
+    if reference_tokens > 0:
+        # Multiple Subject Reference: one two-stage pass of the output plus fixed reference
+        # clips, re-added at each stage's canvas. Only the output decodes; the clips encode.
+        out_tok = seq - reference_tokens
+        return [(seq / 4.0, seq, out_tok)] * windows, reference_tokens, True
     ic_lora = feature == "iclora"
     stage_2 = stage_mode != "single_stage" and (feature != "fast" or canvas_px > 640 * 368)
     stage_2_ic_lora = stage_mode == "stage_2_lora"
@@ -567,6 +573,7 @@ def estimate_job_shape_seconds(
         seq=shape.seq,
         canvas_px=shape.canvas_px,
         windows=shape.windows,
+        reference_tokens=shape.reference_tokens,
     )
     tiles = max(1, shape.tiles) if shape.tiled else 1
     parts = _stage_time_parts(
@@ -607,6 +614,7 @@ def implied_envelope_factor(
         seq=point.seq,
         canvas_px=point.canvas_px,
         windows=point.windows,
+        reference_tokens=point.reference_tokens,
     )
     tiles = max(1, point.tiles) if bucket.tiled else 1
     parts = _stage_time_parts(
@@ -649,6 +657,7 @@ def estimate_envelope_wall_time(
         seq=point.seq,
         canvas_px=point.canvas_px,
         windows=point.windows,
+        reference_tokens=point.reference_tokens,
     )
     tiles = max(1, point.tiles) if bucket.tiled else 1
     parts = _stage_time_parts(

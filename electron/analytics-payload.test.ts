@@ -84,6 +84,12 @@ describe('mergeAnalyticsDetails', () => {
       runtime_ms: 33892,
     })
   })
+
+  it('sends editor details as given, with no hardware keys', () => {
+    const details = { surface: 'legacy-video-editor', session_time_bucket: '<1m', clip_count_bucket: '0', edited: false }
+
+    assert.deepEqual(mergeAnalyticsDetails(details, { ramGb: 48, gpuName: 'GPU' }, 'editor_session_ended'), details)
+  })
 })
 
 describe('shouldDeliverAnalytics', () => {

@@ -39,6 +39,21 @@ used by LTX Desktop.
 
 ---
 
+## Sample Media
+
+- **LTX-2.5 Multiple Subject Reference, Validation-V2 sample 07**
+  Copyright (c) Licon Studio.
+  License: Apache License 2.0
+  https://huggingface.co/LiconStudio/LTX-2.5-Multiple-Subject-Reference
+  Files: `frontend/ltx-io/assets/multi-subject-reference/example.mp4`,
+  `frontend/ltx-io/assets/multi-subject-reference/example-poster.webp`,
+  `frontend/assets/home/multi-subject-reference/discover-preview.mp4`,
+  `frontend/assets/home/multi-subject-reference/discover-poster.webp`.
+  Changes: `discover-preview.mp4` is a 5-second trim of the sample, scaled down and
+  without audio. The `.webp` posters are still frames of the sample.
+
+---
+
 ## Python Dependencies
 
 - **pillow** — Copyright (c) Jeffrey A. Clark and Pillow contributors — HPND License

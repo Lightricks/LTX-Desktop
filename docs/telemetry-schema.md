@@ -35,7 +35,7 @@ fields only).
 | `attempt`          | int                                             | Retry counter; join key                       | Never set                                                      |
 | `client`           | `desktop` \| `remote`                           | Control surface (remote = LAN phone)          | Always `desktop`                                               |
 | `requested_by`     | `user` \| `assistant`                           | `assistant` when the desktop assistant queued the job (its `feature` names the work), else `user` | Never set                          |
-| `surface`          | string                                          | Always `home`                                 | Always `genspace`                                              |
+| `surface`          | string                                          | Always `home`                                 | `genspace`, or `legacy-video-editor` when the video editor asked (`analyticsSurface` on the request) |
 | `feature`          | string                                          | e.g. `text-to-video`, `retake`, `extend`, LoRA recipe id | e.g. `text-to-video`, `retake`, `extend`, `ic-lora`, `text-to-image` |
 | `kind`             | string                                          | Always `video`                                | `video`, or `image` on the image route                         |
 | `execution`        | string                                          | Always `local`                                | `local`, `ltx_api` (video), or `fal_api` (image)               |
@@ -97,6 +97,34 @@ surface its decisions).
   direct-path enrichment is explicitly out of scope (2026-09-28 decision),
   and direct rows never carry `attempt`.
 - One pair per queued generation; dev builds and opted-out installs send nothing.
+
+## Editor events — video editor usage
+
+Two events about video editor usage. They carry the envelope only: no
+hardware keys. Every field is a label from
+`shared/editor-analytics/contract.ts`, a boolean, or a duration. The strict
+schema in `shared/editor-analytics/schema.ts` drops a renderer event that has
+any other key or value. `surface` is always `legacy-video-editor`.
+
+Count ranges: `0` | `1-5` | `6-20` | `21-50` | `51+`.
+
+| Event                  | Sent by  | Fields |
+| ---------------------- | -------- | ------ |
+| `editor_session_ended` | renderer | `surface`, `session_time_bucket` (`<1m` \| `1-5m` \| `5-15m` \| `15-60m` \| `60m+`, mount to unmount), `clip_count_bucket` (clips on all timelines at the end), `edited` (bool) |
+| `editor_export_ended`  | main     | `surface`, `outcome` (`succeeded` \| `failed` \| `cancelled`), `runtime_ms`, `codec`? (`h264` \| `prores` \| `vp9`), `clip_count_bucket`, `error_code`? (failed only) |
+
+- **One session = one mount of the editor that lasts at least 1 s.** A shorter
+  mount sends nothing. The session ends on unmount (tab switch, project change)
+  or `pagehide`, whichever comes first. An event still in flight when the app
+  quits can be lost.
+- **`edited`** is true when an editor action changed the project in a way that
+  undo can reverse. Selection, playback, and zoom are not edits.
+- **`cancelled`** means the user cancelled and an ffmpeg step was stopped. A
+  cancel during the audio mixdown does not stop it, so that export reports its
+  real outcome.
+- **`error_code`** is `ffmpeg_missing`, `path_rejected`, `no_clips`,
+  `source_missing`, `unknown_codec`, `ffmpeg_failed`, or `internal_error`. The
+  error message the user sees can name a file, so it is never sent.
 
 ## Code pointers
 

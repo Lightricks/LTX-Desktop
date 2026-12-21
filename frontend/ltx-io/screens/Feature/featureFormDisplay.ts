@@ -8,6 +8,7 @@ import type {
   MotionPathFieldDef,
   OptionsFieldDef,
   SliderFieldDef,
+  SubjectReferencesFieldDef,
   TextareaFieldDef,
   VideoAssetFieldDef,
 } from "./types.ts";
@@ -21,6 +22,7 @@ export type FeatureFormDisplayGroup<TSchema extends FeatureFieldSchema> =
   | { kind: "audio-asset"; field: AudioAssetFieldDef<TSchema> }
   | { kind: "video-asset"; field: VideoAssetFieldDef<TSchema> }
   | { kind: "motion-path"; field: MotionPathFieldDef<TSchema> }
+  | { kind: "subject-references"; field: SubjectReferencesFieldDef<TSchema> }
   | { kind: "options"; fields: OptionsFieldDef<TSchema>[] };
 
 function assertNever(value: never): never {
@@ -68,6 +70,7 @@ export function applyOptionFieldOrder<TSchema extends FeatureFieldSchema>(
       case "audio-asset":
       case "video-asset":
       case "motion-path":
+      case "subject-references":
         return field;
       case "options":
         return orderedOptions[optionIndex++] ?? field;
@@ -106,6 +109,9 @@ export function groupConsecutiveOptionFields<TSchema extends FeatureFieldSchema>
         break;
       case "motion-path":
         groups.push({ kind: "motion-path", field });
+        break;
+      case "subject-references":
+        groups.push({ kind: "subject-references", field });
         break;
       case "options": {
         const last = groups.at(-1);

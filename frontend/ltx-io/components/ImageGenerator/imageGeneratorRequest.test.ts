@@ -5,6 +5,7 @@ import { orderAspectRatiosForPicker } from "../../../lib/video-generation-model-
 import {
   IMAGE_ASPECTS,
   aspectRatioNumber,
+  buildTextToImageRequest,
   fittingImageResolution,
   imageAspectForVideo,
   imageResolutionFits,
@@ -64,5 +65,22 @@ describe("image shape for a video aspect ratio", () => {
 
   it("auto gives no shape, so the generator keeps its own default of 16:9", () => {
     assert.equal(imageAspectForVideo("auto"), undefined);
+  });
+});
+
+describe("preset", () => {
+  const base = {
+    prompt: "a grandpa",
+    provenance: "typed" as const,
+    size: { width: 1920, height: 1080 },
+    provider: "fal" as const,
+  };
+
+  it("is sent when the generator was given one", () => {
+    assert.equal(buildTextToImageRequest({ ...base, preset: "msr-character" }).params.preset, "msr-character");
+  });
+
+  it("is left out when there is none, so every other caller sends what it sent before", () => {
+    assert.equal("preset" in buildTextToImageRequest(base).params, false);
   });
 });

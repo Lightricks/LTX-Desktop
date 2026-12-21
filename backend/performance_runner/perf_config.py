@@ -247,9 +247,9 @@ def set_torch_compile_enabled(enabled: bool) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# 3. Set the cache patch on/off for a run block.
+# 3. Set transformer residency on/off for a run block.
 #    Live setting: AppSettings.diffusion_stage_cache_enabled, pushed into
-#    diffusion_stage_cache.set_enabled() by GenerationHandler on every
+#    transformer_residency.set_enabled() by GenerationHandler on every
 #    generation — so flipping it here takes effect on the NEXT generation.
 #    POST /api/settings takes a partial patch; settings are camelCase-aliased
 #    (populate_by_name=True also accepts snake_case), extra="forbid".

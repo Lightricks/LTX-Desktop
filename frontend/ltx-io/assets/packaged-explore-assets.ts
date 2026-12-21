@@ -10,6 +10,7 @@ import {
   KEYFRAMES_SEED_FILES,
   LAYOUT_TO_RENDER_IMAGE_SEED_FILENAME,
   MOTION_TRACK_IMAGE_SEED,
+  MSR_SEED_FILES,
   RESTORE_IMAGE_SEED_FILENAME,
   VIDEO_GUIDE_IMAGE_SEED,
 } from "../../../shared/explore-seed-filenames";
@@ -48,6 +49,11 @@ import keyframesAutumnUrl from "../../../resources/explore-assets/keyframes-autu
 import keyframesSpringUrl from "../../../resources/explore-assets/keyframes-spring.jpg";
 import keyframesSummerUrl from "../../../resources/explore-assets/keyframes-summer.jpg";
 import keyframesWinterUrl from "../../../resources/explore-assets/keyframes-winter.jpg";
+import msrCafeUrl from "../../../resources/explore-assets/msr-cafe.jpg";
+import msrCupUrl from "../../../resources/explore-assets/msr-cup.jpg";
+import msrHedgehogUrl from "../../../resources/explore-assets/msr-hedgehog.jpg";
+import msrOwlUrl from "../../../resources/explore-assets/msr-owl.jpg";
+import msrOwlVoiceUrl from "../../../resources/explore-assets/msr-owl-voice.mp3";
 import audioToVideoExamplePosterUrl from "./audio-to-video/example-poster.webp";
 import audioToVideoExampleVideoUrl from "./audio-to-video/example.webm";
 import extendExamplePosterUrl from "./extend/example-poster.webp";
@@ -230,6 +236,31 @@ export const PACKAGED_EXPLORE_SEEDS = {
     filename: KEYFRAMES_SEED_FILES["keyframes-spring-image"],
     url: keyframesSpringUrl,
     mimeType: "image/jpeg",
+  },
+  "msr-hedgehog-image": {
+    filename: MSR_SEED_FILES["msr-hedgehog-image"],
+    url: msrHedgehogUrl,
+    mimeType: "image/jpeg",
+  },
+  "msr-owl-image": {
+    filename: MSR_SEED_FILES["msr-owl-image"],
+    url: msrOwlUrl,
+    mimeType: "image/jpeg",
+  },
+  "msr-cup-image": {
+    filename: MSR_SEED_FILES["msr-cup-image"],
+    url: msrCupUrl,
+    mimeType: "image/jpeg",
+  },
+  "msr-cafe-image": {
+    filename: MSR_SEED_FILES["msr-cafe-image"],
+    url: msrCafeUrl,
+    mimeType: "image/jpeg",
+  },
+  "msr-owl-voice": {
+    filename: MSR_SEED_FILES["msr-owl-voice"],
+    url: msrOwlVoiceUrl,
+    mimeType: "audio/mpeg",
   },
 } as const;
 

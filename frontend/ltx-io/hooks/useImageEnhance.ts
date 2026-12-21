@@ -1,9 +1,14 @@
 import { useCallback, useRef, useState } from "react";
 
-import { type PromptHistoryEntry, shouldApplyEnhanceResult } from "@/lib/prompt-provenance";
+import type { PromptHistoryEntry } from "@/lib/prompt-provenance";
 
+import type { ImagePresetId } from "../components/ImageGenerator/imageGeneratorRequest";
 import { useExploreRuntime } from "../runtime/ExploreRuntime";
-import { enhanceFailureMessage, historyAfterEnhance } from "./manualEnhanceOutcome";
+import {
+  enhanceFailureMessage,
+  historyAfterEnhance,
+  shouldApplyImageEnhanceResult,
+} from "./manualEnhanceOutcome";
 import { useEnhanceProviderChoice } from "./useEnhanceProviderChoice";
 
 /**
@@ -16,19 +21,23 @@ export function useImageEnhance({
   historyIndex,
   onPromptHistoryChange,
   disabled,
+  preset,
 }: {
   prompt: string;
   promptHistory: PromptHistoryEntry[];
   historyIndex: number;
   onPromptHistoryChange: (history: PromptHistoryEntry[], index: number) => void;
   disabled: boolean;
+  /** The kind of image the prompt is for. Enhance rewrites toward it. */
+  preset?: ImagePresetId;
 }) {
   const { api, onGeminiKeyRequired } = useExploreRuntime();
   const choice = useEnhanceProviderChoice();
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhanceError, setEnhanceError] = useState<string | null>(null);
-  const promptRef = useRef(prompt);
-  promptRef.current = prompt;
+  // The rewrite is for the prompt and the preset it was sent with; a reply after either changed is dropped.
+  const liveRef = useRef({ prompt, preset });
+  liveRef.current = { prompt, preset };
 
   const hasPrompt = prompt.trim().length > 0;
   const providerReady =
@@ -40,18 +49,29 @@ export function useImageEnhance({
     setIsEnhancing(true);
     setEnhanceError(null);
     const sourcePrompt = prompt;
+    const sourcePreset = preset;
     try {
       const result = await api.enhancePrompt({
         prompt: sourcePrompt,
         loraCatalogIds: [],
         provider: choice.enhanceProvider,
         mediaType: "image",
+        ...(preset ? { preset } : {}),
       });
       if (!result.ok) {
         setEnhanceError(enhanceFailureMessage(result.error, onGeminiKeyRequired));
         return;
       }
-      if (!shouldApplyEnhanceResult(promptRef.current, sourcePrompt)) return;
+      if (
+        !shouldApplyImageEnhanceResult({
+          livePrompt: liveRef.current.prompt,
+          sourcePrompt,
+          livePreset: liveRef.current.preset,
+          sourcePreset,
+        })
+      ) {
+        return;
+      }
       const next = historyAfterEnhance({
         history: promptHistory,
         index: historyIndex,
@@ -72,6 +92,7 @@ export function useImageEnhance({
     isEnhancing,
     onGeminiKeyRequired,
     onPromptHistoryChange,
+    preset,
     prompt,
     promptHistory,
   ]);

@@ -56,10 +56,19 @@ class GeminiPromptEnhancerPipeline:
         api_key: str,
         model: str,
         negative_prompt: str = "",
+        max_output_tokens: int | None = None,
     ) -> str:
         user_text = with_user_negative_prompt(prompt, negative_prompt)
         contents: list[JSONValue] = [{"role": "user", "parts": [{"text": user_text}]}]
-        return self._call(contents, system_prompt, seed, api_key, model, negative_prompt=negative_prompt)
+        return self._call(
+            contents,
+            system_prompt,
+            seed,
+            api_key,
+            model,
+            max_output_tokens=max_output_tokens or _DEFAULT_MAX_OUTPUT_TOKENS,
+            negative_prompt=negative_prompt,
+        )
 
     def enhance_i2v(
         self,

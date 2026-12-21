@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 
 import pytest
+import torch
 from ltx_pipelines.utils.blocks import DiffusionStage
 
 import inference.patches.diffusion_interrupt as diffusion_interrupt
@@ -73,6 +74,30 @@ def test_call_wrap_binds_denoiser_by_name_not_position(monkeypatch: pytest.Monke
     request()
     with pytest.raises(GenerationCancelledError):
         diffusion_interrupt._call_with_interrupt(stage, "sigmas", denoiser, latents="pos-2")
+
+
+def test_call_wrap_logs_a_resident_transformer_build(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Bug caught: a patch edit drops the residency hook, so the build/reuse lines stop.
+    from inference import transformer_residency
+
+    weights: dict[str, torch.Tensor] = {}
+    stage = DiffusionStage.__new__(DiffusionStage)
+    stage._active_weights = weights  # noqa: SLF001
+    monkeypatch.setattr(transformer_residency, "_bound", [(stage, weights)])
+
+    def dummy_call(self: object, denoiser: object) -> str:
+        del self, denoiser
+        weights["w"] = torch.ones(1)
+        return "ok"
+
+    monkeypatch.setattr(diffusion_interrupt, "_original_call", dummy_call)
+
+    with caplog.at_level("INFO", logger=transformer_residency.logger.name):
+        assert diffusion_interrupt._call_with_interrupt(stage, lambda: None) == "ok"
+
+    assert "stage built the resident transformer" in caplog.text
 
 
 def test_loop_tqdm_iterations_count_as_one_step_even_when_denoiser_runs_twice(

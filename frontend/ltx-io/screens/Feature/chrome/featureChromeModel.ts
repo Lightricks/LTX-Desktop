@@ -127,7 +127,7 @@ export function buildFeatureDetails(featureId: HomeFeatureId): FeatureDetails {
     featureId,
     title: feature.title,
     blurb: listing.blurb,
-    credit: { name: "LTX Team", affiliation: "ltx" },
+    credit: listing.credit ?? { name: "LTX Team", affiliation: "ltx" },
     rows: [
       categoriesRow(listing.categories),
       typeRow(listing.typeLabel),

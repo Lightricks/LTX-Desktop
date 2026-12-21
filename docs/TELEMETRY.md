@@ -28,6 +28,13 @@ Every event includes the app version, a device timestamp, the installation ID, a
 - How long the run took, in milliseconds
 - An error code when the run failed, such as a capability or executor failure. The code is a fixed label, not an error message, a prompt, or a path
 
+A generation that starts in the video editor is labeled `legacy-video-editor` in place of Gen Space. Nothing else about it changes.
+
+**Video editor** (`editor_session_ended`, `editor_export_ended`). Every value is a fixed label, a yes or no, a range, or a duration. No project, timeline, clip, or file names are sent. No subtitle text, prompts, paths, or error messages are sent. Each event also records which editor sent it (`legacy-video-editor`).
+
+- **Editor session ended** is sent once when you leave the editor, not for each action. If you leave within 1 second, nothing is sent. It records how long the editor was open and how many clips the project has, as ranges (for example `5-15m` and `6-20`), and whether you changed the project in that session.
+- **Editor export ended** is sent when a video export finishes, fails, or is cancelled. It records the outcome, how long the export took, the codec, the clip count as a range, and a fixed error code when it failed.
+
 ## Opting out
 
 Analytics is enabled by default. On the initial setup screen, **Opt out of basic analytics** is unchecked. Check it to turn collection off before you click Install. You can also turn it off or back on at any time in **Settings > General > Anonymous Analytics**. When disabled, no events are sent.
@@ -51,3 +58,5 @@ This method is relevant mainly to machines that are ineligible for local generat
 Electron is the only process that builds or sends the ingest payload. [`electron/analytics-payload.ts`](../electron/analytics-payload.ts) defines the event names; the detail keys allowed onto start and end events live in [`shared/generation-detail-keys.json`](../shared/generation-detail-keys.json) and [`shared/analytics-ended-details.json`](../shared/analytics-ended-details.json), which Electron imports directly. The Python forwarder checks the same lists. [`electron/analytics.ts`](../electron/analytics.ts) applies opt-out, retries, and the rate limit. It adds the hardware and operating system details (`ram_gb`, `gpu_name`, `os_version`, and on Linux `os_distro`) to launch and start events, then sends the event over HTTPS. Only Electron sets these four keys. A caller cannot supply them. Their definitions are in [`telemetry-schema.md`](./telemetry-schema.md). No third-party analytics SDKs are used.
 
 The Python backend does not talk to the ingest host. It forwards an event name and operational details to the loopback receiver in [`electron/analytics-sink.ts`](../electron/analytics-sink.ts), which accepts generation start and end events and drops every other detail key. [`electron/main.ts`](../electron/main.ts) sends `launched` once per process: at startup when setup is already complete, when the user clicks Install on a first install, and when an API-only first run finishes setup without that screen. The renderer only signals that click, after the opt-out has been saved. It cannot attach details or choose the ingest payload.
+
+The renderer can send one more event: `editor_session_ended`. Electron checks it against the strict schema in [`shared/editor-analytics/schema.ts`](../shared/editor-analytics/schema.ts) and rejects any key or value that is not on the fixed lists. The renderer cannot send any other event, and Electron does not add hardware details to editor events. Electron measures `editor_export_ended` itself in [`electron/export/export-handler.ts`](../electron/export/export-handler.ts).

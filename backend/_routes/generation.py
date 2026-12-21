@@ -74,7 +74,7 @@ def route_generate(
     if any(lora.catalogId is None for lora in req.loras):
         metadata["has_custom_lora"] = True
     details = desktop_generation_details(
-        surface="genspace",
+        surface=req.analyticsSurface,
         feature=feature,
         kind="video",
         execution=execution,

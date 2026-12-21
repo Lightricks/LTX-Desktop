@@ -16,6 +16,7 @@ from api_types import (
     CreateIcLoraRecipeRequest,
     CreateIcLoraSheetRequest,
     CreateIcLoraTrackRequest,
+    CreateIcLoraMsrRequest,
     AudioToVideoParams,
     Asset,
     CreateAudioToVideoParams,
@@ -89,6 +90,7 @@ from services.features.ic_lora_recipes import (
     IcLoraRecipe,
     ic_lora_input_cap_message,
     resolve_ic_lora_recipe_create,
+    resolve_ic_lora_msr_create,
     resolve_synthesized_ic_lora_create,
 )
 from services.features.custom_loras import (
@@ -232,6 +234,7 @@ class QueuedGenerationHandler:
         preflight_queued_ic_lora_recipe: QueuedIcLoraRecipePreflight,
         preflight_queued_synthesized_ic_lora: QueuedIcLoraRecipePreflight,
         preflight_ic_lora_tile_sizes: IcLoraTileSizePreflight,
+        preflight_queued_msr: QueuedIcLoraRecipePreflight,
         high_res_enabled: Callable[[], bool] | None = None,
         should_use_local_encoding: Callable[[], bool] | None = None,
         image_generation_status: Callable[[], ImageGenerationStatusResponse] | None = None,
@@ -246,6 +249,7 @@ class QueuedGenerationHandler:
         self._preflight_queued_ic_lora_recipe = preflight_queued_ic_lora_recipe
         self._preflight_queued_synthesized_ic_lora = preflight_queued_synthesized_ic_lora
         self._preflight_ic_lora_tile_sizes = preflight_ic_lora_tile_sizes
+        self._preflight_queued_msr = preflight_queued_msr
         self._queue_control = (
             NoOpQueueControl() if queue_control is None else queue_control
         )
@@ -711,12 +715,22 @@ class QueuedGenerationHandler:
     def create_ic_lora_recipe(
         self,
         recipe_id: str,
-        req: CreateIcLoraRecipeRequest | CreateIcLoraSheetRequest | CreateIcLoraTrackRequest,
+        req: (
+            CreateIcLoraRecipeRequest
+            | CreateIcLoraSheetRequest
+            | CreateIcLoraTrackRequest
+            | CreateIcLoraMsrRequest
+        ),
         *,
         analytics_client: AnalyticsClient | None = None,
         analytics_requested_by: AnalyticsRequestedBy | None = None,
         generation_id: str | None = None,
     ) -> Generation:
+        if isinstance(req, CreateIcLoraMsrRequest):
+            return self._create_ic_lora_msr(
+                recipe_id, req, analytics_client=analytics_client, analytics_requested_by=analytics_requested_by,
+                generation_id=generation_id,
+            )
         if not isinstance(req, CreateIcLoraRecipeRequest):
             return self._create_synthesized_ic_lora(
                 recipe_id, req, analytics_client=analytics_client, analytics_requested_by=analytics_requested_by,
@@ -884,11 +898,59 @@ class QueuedGenerationHandler:
             generation_id=generation_id,
         )
 
+    def _create_ic_lora_msr(
+        self,
+        recipe_id: str,
+        req: CreateIcLoraMsrRequest,
+        *,
+        analytics_client: AnalyticsClient | None,
+        analytics_requested_by: AnalyticsRequestedBy | None = None,
+        generation_id: str | None = None,
+    ) -> Generation:
+        """Queue a Multiple Subject Reference run. Every input asset must exist and be of its kind."""
+        self._require_local_generation_possible()
+        for index, subject in enumerate(req.inputs.subjects, start=1):
+            self._require_image_asset(subject.image.assetId, slot=f"Subject {index}")
+            if subject.audio is not None:
+                self._require_audio_asset(subject.audio.assetId, slot=f"Subject {index} voice clip")
+        if req.inputs.scene is not None:
+            self._require_image_asset(req.inputs.scene.assetId, slot="Scene")
+        try:
+            recipe, item, stored = resolve_ic_lora_msr_create(
+                recipe_id,
+                req,
+                catalog=self._require_catalog(),
+                models_dir=self._models_dir(),
+                hf_authenticated=self._hf_authenticated(),
+            )
+        except RecipeCreateError as exc:
+            raise _ic_lora_create_error(exc) from exc
+        self._require_offering_capability(
+            req.params.model,
+            "ic_lora",
+            code="UNSUPPORTED_IC_LORA",
+            message=f"{item.name} is not supported for the selected LTX model.",
+        )
+        return self._enqueue_ic_lora_recipe(
+            recipe,
+            stored,
+            req,
+            risk=self._preflight_queued_msr(recipe=recipe, item=item, stored=stored),
+            analytics_client=analytics_client,
+            analytics_requested_by=analytics_requested_by,
+            generation_id=generation_id,
+        )
+
     def _enqueue_ic_lora_recipe(
         self,
         recipe: IcLoraRecipe,
         stored: IcLoraRecipeStoredParams,
-        req: CreateIcLoraRecipeRequest | CreateIcLoraSheetRequest | CreateIcLoraTrackRequest,
+        req: (
+            CreateIcLoraRecipeRequest
+            | CreateIcLoraSheetRequest
+            | CreateIcLoraTrackRequest
+            | CreateIcLoraMsrRequest
+        ),
         *,
         risk: GenerationRisk | None,
         analytics_client: AnalyticsClient | None,

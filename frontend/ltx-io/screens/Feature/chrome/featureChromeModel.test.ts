@@ -39,6 +39,12 @@ describe("feature chrome model", () => {
     assert.match(details.blurb, /synchronized audio/);
   });
 
+  it("credits Multiple Subject Reference to LiconStudio, a community maker", () => {
+    const details = buildFeatureDetails("multi-subject-reference");
+    assert.equal(details.credit.name, "LiconStudio");
+    assert.equal(details.credit.affiliation, "community");
+  });
+
   it("matches LTX.io Image to Video and Audio to Video categories", () => {
     assert.equal(buildFeatureDetails("image-to-video").rows[0]?.value, "Motion");
     assert.match(

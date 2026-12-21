@@ -92,6 +92,7 @@ _OUTPUT_FORMAT_INSTRUCTION = (
     "language. No titles, headings, prefaces, explanations, quotes, or markdown formatting "
     "(no **bold**, no bullet points) — just the prompt text itself."
 )
+OUTPUT_FORMAT_INSTRUCTION = _OUTPUT_FORMAT_INSTRUCTION
 
 
 def build_default_free_rewrite_system_prompt() -> str:
@@ -206,6 +207,10 @@ _VIDEO_ROLE_RULES: dict[VideoRole, str] = {
         "Ignore any advice above to keep the prompt short. Keep the output format required "
         "above: one paragraph."
     ),
+    "references": (
+        "The user turn shows reference images, each labeled with its number. They are not "
+        "stills of a clip. Describe only what each image shows. "
+    ),
     "scene": (
         "The video is an existing clip that will be edited or continued. Use the stills only "
         "for general context: the setting, the subjects, the lighting, and the visual style. "
@@ -223,10 +228,13 @@ _VIDEO_ROLE_RULES: dict[VideoRole, str] = {
 # The `panels` rewrite is a two-part prompt of 300 to 700 words. The default cap of 512
 # tokens on both providers ends it inside the `Generated video:` half.
 _PANELS_MAX_OUTPUT_TOKENS = 1536
+_REFERENCES_MAX_OUTPUT_TOKENS = 1024
 
 
 def video_role_max_output_tokens(role: VideoRole) -> int | None:
     """The output cap a role needs above the provider default, or None to keep the default."""
+    if role == "references":
+        return _REFERENCES_MAX_OUTPUT_TOKENS
     return _PANELS_MAX_OUTPUT_TOKENS if role == "panels" else None
 
 
@@ -237,7 +245,7 @@ def with_video_role_rules(system_prompt: str, role: VideoRole) -> str:
     IC-LoRA prompt, the model's caption style, or the generic fallback alike.
     """
     # Panels are not stills of a clip, so the rules about time order and the clip do not apply.
-    common = "" if role == "panels" else _VIDEO_FRAMES_COMMON_RULES
+    common = "" if role in ("panels", "references") else _VIDEO_FRAMES_COMMON_RULES
     return "\n\n".join([system_prompt, _VIDEO_ROLE_RULES[role] + common])
 
 
@@ -259,6 +267,8 @@ def build_video_user_prompt_text(
     otherwise leave the look out.
     """
     stripped = prompt.strip()
+    if role == "references":
+        return stripped
     look = f" {_LOOK_REFERENCE_REQUEST}" if has_look_reference and role == "driving" else ""
     if stripped:
         if role in ("driving", "panels"):
@@ -577,3 +587,38 @@ def parse_template_fill_response(raw: str, placeholder_names: set[str]) -> dict[
             raise ValueError(f"template-fill value for {key!r} must be a string, got {type(value).__name__}")
         values[key] = value
     return values
+
+
+def build_msr_descriptions_system_prompt() -> str:
+    """System prompt that writes the Descriptions of a Multiple Subject Reference run in one call.
+
+    The user turn shows every image, each labeled with its number. The reply has one line per
+    image and a style line; the code maps the lines to the images and adds the role words.
+    """
+    return (
+        "You describe the reference images of a video. The user turn shows several images, each "
+        "labeled with its number. Write one line per image, in number order, starting with its "
+        "label, 'Image N: ', then a last line 'Style: <the art style>'. Never merge, skip or "
+        "renumber images. A person, an animal or a creature: 'Image N: <kind of being>, <age or "
+        "build>, <hair or fur>, <accessories>, <clothing>, <mood in two words>'. A thing: 'Image "
+        "N: <what it is>, <shape>, <materials>, <colors>, <markings>'. An image the label calls "
+        "the scene: 'Image N: <place>, foreground <what>, midground <what>, background <what>, "
+        "<lighting>'. A person, animal or thing line never describes the light or the plain "
+        "background behind it. An image can be a sheet that shows one subject from several "
+        "sides: describe that subject once and name the real animal or person kind exactly as "
+        "drawn. For a person, write the kind as woman, man, girl, boy, old woman or old man, "
+        "never 'human' or 'person', and put animal features in the kind, such as 'fox-eared "
+        "girl' or 'cat-tailed boy'. Three panes of the same object are one object, so write 'treasure map', "
+        "never 'three scrolls'. An outfit shown on a faceless mannequin, a dress form or a hanger "
+        "is a thing: describe only the garments, never the mannequin, because a character will "
+        "wear them. Name clothing as plain garments with a cut and a color, such as 'short dark "
+        "blue jacket' or 'long red skirt', and put the one or two details that tell this subject "
+        "apart, such as the color of the main garment and the hair, before the minor ones. Keep "
+        "an elaborate outfit to its main layers. Write no style words in the image lines. The "
+        "Style line names the one art style the images share: a photograph of real people "
+        "is photorealistic cinematic style; a drawn or painted look is not. Other "
+        "styles include warm 3D animated feature-film style, stop-motion clay animation style or "
+        "detailed 2D illustrated style; a figure made of clay, felt or plasticine is stop-motion, "
+        "not 3D animated. Describe only what is visible. Do not invent names, a story or an "
+        "action. Output only the lines, with no headings or markdown."
+    )

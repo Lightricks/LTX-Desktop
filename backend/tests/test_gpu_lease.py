@@ -120,13 +120,13 @@ def test_a_denied_lease_never_blocks_the_caller(test_state) -> None:
 
 
 @pytest.mark.parametrize("busy", [False, True])
-def test_a_granted_lease_evicts_the_diffusion_cache_and_a_denied_one_does_not(
+def test_a_granted_lease_evicts_the_resident_transformer_and_a_denied_one_does_not(
     test_state, monkeypatch, busy: bool
 ) -> None:
-    # Bug caught: a cancelled local video leaves its transformer cached, and Gemma loads next to it.
+    # Bug caught: a cancelled local video leaves its transformer resident, and Gemma loads next to it.
     evictions: list[int] = []
     monkeypatch.setattr(
-        "handlers.generation_handler.diffusion_stage_cache.evict", lambda: evictions.append(1)
+        "handlers.generation_handler.transformer_residency.evict", lambda: evictions.append(1)
     )
 
     with _lease(test_state, local_lane_idle=not busy) as leased:
@@ -148,12 +148,12 @@ def test_the_lease_is_released_when_the_body_raises(test_state) -> None:
     generation.release_generation_start_reservation()
 
 
-def test_the_lease_is_released_when_the_cache_eviction_fails(test_state, monkeypatch) -> None:
+def test_the_lease_is_released_when_the_transformer_eviction_fails(test_state, monkeypatch) -> None:
     # Bug caught: evict() raises after the reservation was taken and the GPU stays reserved.
     def broken_evict() -> None:
         raise RuntimeError("evict failed")
 
-    monkeypatch.setattr("handlers.generation_handler.diffusion_stage_cache.evict", broken_evict)
+    monkeypatch.setattr("handlers.generation_handler.transformer_residency.evict", broken_evict)
 
     with pytest.raises(RuntimeError, match="evict failed"):
         with _lease(test_state):

@@ -435,7 +435,7 @@ class TestGenerate:
 
         assert r.status_code == 200
         call = fake_services.fast_video_pipeline.generate_calls[0]
-        assert call["num_frames"] == AutoDurationSpec(min_seconds=2, max_seconds=10)
+        assert call["num_frames"] == AutoDurationSpec(min_seconds=2, max_seconds=14)
 
     def test_t2v_auto_duration_fully_dropped_cell_422s_enriched_instead_of_500(
         self, client, test_state, create_fake_model_files
@@ -3198,12 +3198,12 @@ class TestGenerateModelSpecs:
             for cell in table.values():
                 assert list(cell["fps_to_durations"].keys()) == ["24", "25", "48", "50"]
         for fps in ("24", "25", "48", "50"):
-            assert local_t2v["270p"]["fps_to_durations"][fps] == [2, 3, 4, 5, 6, 8, 10, 20]
-            assert local_t2v["540p"]["fps_to_durations"][fps] == [2, 3, 4, 5, 6, 8, 10, 20]
-            assert local_a2v["540p"]["fps_to_durations"][fps] == [5, 6, 8, 10, 20]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
-        assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
-        assert local_a2v["1080p"]["fps_to_durations"]["24"] == [5, 6, 8, 10]
+            assert local_t2v["270p"]["fps_to_durations"][fps] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+            assert local_t2v["540p"]["fps_to_durations"][fps] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+            assert local_a2v["540p"]["fps_to_durations"][fps] == [5, 6, 8, 10, 12, 14, 16, 18, 20]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+        assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
+        assert local_a2v["1080p"]["fps_to_durations"]["24"] == [5, 6, 8, 10, 12, 14]
         assert local_t2v["540p"]["aspect_ratios"] == ["21:9", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16"]
         assert local_a2v["540p"]["aspect_ratios"] == ["21:9", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16"]
         assert [item["pipeline"] for item in data["api_models"]] == ["fast", "pro", "fast-2.5", "pro-2.5"]
@@ -3285,8 +3285,8 @@ class TestGenerateModelSpecs:
         local_t2v = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"][
             "supported_resolutions_durations"
         ]
-        assert local_t2v["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
+        assert local_t2v["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
         assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6]
         api_1080 = client.get("/api/generate/models-specs").json()["api_models"][0]["spec"][
             "supported_resolutions_durations"
@@ -3300,7 +3300,7 @@ class TestGenerateModelSpecs:
             "supported_resolutions_durations"
         ]
         assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
 
     @pytest.mark.usefixtures("single_pass_only")
     def test_windows_16gb_48_specs_use_limited_fast_envelope(
@@ -3312,17 +3312,17 @@ class TestGenerateModelSpecs:
         local_spec = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"]
 
         assert _below_1440p(local_spec["supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10, 20], "50": [2, 3, 4, 5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10, 20], "50": [2, 3, 4, 5, 6, 8, 10, 20]}),
-            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10], "50": [2, 3, 4, 5, 6, 8, 10]}),
-            "720p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10], "25": [2, 3, 4, 5, 6, 8, 10], "48": [2, 3, 4, 5, 6], "50": [2, 3, 4, 5, 6]}),
+            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10], "50": [2, 3, 4, 5, 6, 8, 10]}),
+            "720p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14], "48": [2, 3, 4, 5, 6], "50": [2, 3, 4, 5, 6]}),
             "1080p": _local_cell({"24": [2, 3, 4, 5, 6], "25": [2, 3, 4, 5, 6], "48": [2, 3], "50": [2, 3]}),
         }
         assert _below_1440p(local_spec["a2v_supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10, 20], "50": [5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10, 20], "50": [5, 6, 8, 10, 20]}),
-            "540p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10], "50": [5, 6, 8, 10]}),
-            "720p": _local_cell({"24": [5, 6, 8, 10], "25": [5, 6, 8, 10], "48": [5, 6], "50": [5, 6]}),
+            "270p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "540p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10], "50": [5, 6, 8, 10]}),
+            "720p": _local_cell({"24": [5, 6, 8, 10, 12, 14], "25": [5, 6, 8, 10, 12, 14], "48": [5, 6], "50": [5, 6]}),
             "1080p": _local_cell({"24": [5, 6], "25": [5, 6]}),
         }
 
@@ -3338,7 +3338,7 @@ class TestGenerateModelSpecs:
         local_spec = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"]
 
         assert local_spec["supported_resolutions_durations"]["720p"]["fps_to_durations"]["24"] == [
-            2, 3, 4, 5, 6, 8, 10,
+            2, 3, 4, 5, 6, 8, 10, 12, 14,
         ]
         dropped = local_spec["dropped_cells"]
         cell = next(c for c in dropped if c["resolution"] == "1080p" and c["duration"] == 10 and c["fps"] == 24 and c["audio"] is False)
@@ -3461,11 +3461,11 @@ class TestGenerateModelSpecs:
         assert local_spec["supported_resolutions_durations"] == {}
         assert local_spec["a2v_supported_resolutions_durations"] == {}
         dropped = local_spec["dropped_cells"]
-        # Static ceiling: 220 plain + 136 A2V cells (55/34 per fps x 24/25/48/50). Update with ceiling changes.
-        assert len(dropped) == 356
+        # Static ceiling: 316 plain + 232 A2V cells (79/58 per fps x 24/25/48/50). Update with ceiling changes.
+        assert len(dropped) == 548
         assert {cell["reason"] for cell in dropped} == {"unsupported"}
-        assert sum(1 for cell in dropped if cell["audio"]) == 136
-        assert sum(1 for cell in dropped if not cell["audio"]) == 220
+        assert sum(1 for cell in dropped if cell["audio"]) == 232
+        assert sum(1 for cell in dropped if not cell["audio"]) == 316
 
     def test_specs_api_models_carry_no_dropped_cells(self, client):
         data = client.get("/api/generate/models-specs").json()
@@ -3514,7 +3514,7 @@ class TestGenerateModelSpecs:
         assert data["local_unavailable_required_ram_gb"] is None
         assert data["local_unavailable_detected_ram_gb"] is None
         local_t2v = data["local_models"][0]["spec"]["supported_resolutions_durations"]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
         assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6]
 
     def test_windows_16gb_16_nvme_specs_shortfall_reports_24_floor(
@@ -3565,7 +3565,7 @@ class TestGenerateModelSpecs:
         assert data["local_unavailable_required_ram_gb"] is None
         assert data["local_unavailable_detected_ram_gb"] is None
         local_t2v = data["local_models"][0]["spec"]["supported_resolutions_durations"]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
         assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6]
 
     @pytest.mark.usefixtures("single_pass_only")
@@ -3579,14 +3579,14 @@ class TestGenerateModelSpecs:
         busy = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"][
             "supported_resolutions_durations"
         ]
-        assert busy["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
-        assert busy["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
+        assert busy["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
+        assert busy["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
 
         fake_services.gpu_info.free_vram_bytes = int(15.0 * _GIB)
         idle = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"][
             "supported_resolutions_durations"
         ]
-        assert idle["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
+        assert idle["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
         assert busy == idle
 
     def test_specs_reason_absent_when_process_unsupported(self, client, test_state):
@@ -3626,16 +3626,16 @@ class TestGenerateModelSpecs:
         local_spec = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"]
 
         assert _below_1440p(local_spec["supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10, 20], "50": [2, 3, 4, 5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10], "50": [2, 3, 4, 5, 6, 8, 10]}),
-            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10], "25": [2, 3, 4, 5, 6, 8, 10], "48": [2, 3, 4, 5, 6], "50": [2, 3, 4, 5, 6]}),
+            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18]}),
+            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14], "25": [2, 3, 4, 5, 6, 8, 10, 12], "48": [2, 3, 4, 5, 6], "50": [2, 3, 4, 5, 6]}),
             "720p": _local_cell({"24": [2, 3, 4, 5, 6, 8], "25": [2, 3, 4, 5, 6, 8], "48": [2, 3, 4], "50": [2, 3, 4]}),
             "1080p": _local_cell({"24": [2, 3], "25": [2, 3]}),
         }
         assert _below_1440p(local_spec["a2v_supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10, 20], "50": [5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10], "50": [5, 6, 8, 10]}),
-            "540p": _local_cell({"24": [5, 6, 8, 10], "25": [5, 6, 8, 10], "48": [5, 6], "50": [5, 6]}),
+            "270p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14], "50": [5, 6, 8, 10, 12, 14]}),
+            "540p": _local_cell({"24": [5, 6, 8, 10, 12, 14], "25": [5, 6, 8, 10, 12], "48": [5, 6], "50": [5, 6]}),
             "720p": _local_cell({"24": [5, 6, 8], "25": [5, 6, 8]}),
         }
 
@@ -3654,8 +3654,8 @@ class TestGenerateModelSpecs:
         data = r.json()
         assert data["local_unavailable_reason"] is None
         local_t2v = data["local_models"][0]["spec"]["supported_resolutions_durations"]
-        assert local_t2v["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 20]
-        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10]
+        assert local_t2v["540p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]
+        assert local_t2v["720p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6, 8, 10, 12, 14]
         assert local_t2v["1080p"]["fps_to_durations"]["24"] == [2, 3, 4, 5, 6]
 
     @pytest.mark.usefixtures("single_pass_only")
@@ -3668,17 +3668,17 @@ class TestGenerateModelSpecs:
         local_spec = client.get("/api/generate/models-specs").json()["local_models"][0]["spec"]
 
         assert _below_1440p(local_spec["supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10, 20], "50": [2, 3, 4, 5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10, 20], "50": [2, 3, 4, 5, 6, 8, 10, 20]}),
-            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10], "50": [2, 3, 4, 5, 6, 8, 10]}),
-            "720p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 20], "25": [2, 3, 4, 5, 6, 8, 10, 20], "48": [2, 3, 4, 5, 6, 8, 10], "50": [2, 3, 4, 5, 6, 8, 10]}),
+            "270p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "540p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18], "50": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18]}),
+            "720p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [2, 3, 4, 5, 6, 8, 10, 12], "50": [2, 3, 4, 5, 6, 8, 10, 12]}),
             "1080p": _local_cell({"24": [2, 3, 4, 5, 6, 8, 10], "25": [2, 3, 4, 5, 6, 8, 10], "48": [2, 3, 4, 5], "50": [2, 3, 4, 5]}),
         }
         assert _below_1440p(local_spec["a2v_supported_resolutions_durations"]) == {
-            "270p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10, 20], "50": [5, 6, 8, 10, 20]}),
-            "360p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10, 20], "50": [5, 6, 8, 10, 20]}),
-            "540p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10], "50": [5, 6, 8, 10]}),
-            "720p": _local_cell({"24": [5, 6, 8, 10, 20], "25": [5, 6, 8, 10, 20], "48": [5, 6, 8, 10], "50": [5, 6, 8, 10]}),
+            "270p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "360p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18, 20], "50": [5, 6, 8, 10, 12, 14, 16, 18, 20]}),
+            "540p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12, 14, 16, 18], "50": [5, 6, 8, 10, 12, 14, 16, 18]}),
+            "720p": _local_cell({"24": [5, 6, 8, 10, 12, 14, 16, 18, 20], "25": [5, 6, 8, 10, 12, 14, 16, 18, 20], "48": [5, 6, 8, 10, 12], "50": [5, 6, 8, 10, 12]}),
             "1080p": _local_cell({"24": [5, 6, 8, 10], "25": [5, 6, 8, 10], "48": [5], "50": [5]}),
         }
 
@@ -4859,3 +4859,43 @@ class TestLocalEncodingEnhancement:
 
         assert fake_services.prompt_enhancer_pipeline.enhance_t2v_calls == []
         assert fake_services.text_encoder.encode_calls[0]["enhance_prompt"] is True
+
+
+@pytest.mark.parametrize("waits", [False, True], ids=["direct", "queued"])
+def test_a_stopped_job_frees_its_resident_transformer_before_the_slot_opens(
+    test_state, monkeypatch, waits: bool
+) -> None:
+    from inference import transformer_residency
+
+    events: list[str] = []
+    monkeypatch.setattr(transformer_residency, "holds_weights", lambda: True)
+    monkeypatch.setattr(
+        transformer_residency,
+        "evict",
+        lambda: events.append(f"evict in_flight={test_state.state.generation_in_flight}"),
+    )
+    reservation = (
+        test_state.generation.wait_for_generation_slot(threading.Event())
+        if waits
+        else test_state.generation.reserved_generation_start()
+    )
+
+    with pytest.raises(GenerationCancelledError):
+        with reservation:
+            raise GenerationCancelledError()
+
+    assert events == ["evict in_flight=True"]
+    assert test_state.state.generation_in_flight is False
+
+
+def test_a_job_that_left_nothing_resident_skips_the_release(test_state, monkeypatch) -> None:
+    from inference import transformer_residency
+
+    evicted: list[int] = []
+    monkeypatch.setattr(transformer_residency, "holds_weights", lambda: False)
+    monkeypatch.setattr(transformer_residency, "evict", lambda: evicted.append(1))
+
+    with test_state.generation.reserved_generation_start():
+        pass
+
+    assert evicted == []

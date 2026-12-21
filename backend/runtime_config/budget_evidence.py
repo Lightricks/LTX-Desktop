@@ -50,3 +50,6 @@ class JobShape:
     canvas_px: int
     windows: int
     tiles: int = field(default=1, compare=False)
+    # The part of ``seq`` that is fixed reference clips (Multiple Subject Reference only). 0 keeps
+    # the IC-LoRA law, where the reference is a copy of the output.
+    reference_tokens: float = field(default=0.0, compare=False)

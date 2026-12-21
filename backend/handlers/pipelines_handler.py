@@ -32,6 +32,7 @@ from handlers.video_resolution import (
     resolve_home_edit_size,
     resolve_requested_home_edit_size,
 )
+from inference import transformer_residency
 from inference.ic_lora_tiling import IcLoraTiling
 from inference.types import DEFAULT_EDIT_CONTEXT_MODE
 from runtime_config.model_download_specs import (
@@ -76,15 +77,16 @@ from services.interfaces import (
 from services.features.video.window_estimates import fast_window_estimate_gib
 from server_utils.generation_liveness import liveness_hold
 from inference.device import device_supports_fp8, get_device_type
+from inference.msr.msr_pipeline_protocol import MsrPipelineLike
 from state.app_state_types import (
     A2VPipelineState,
     AppState,
-    CpuSlot,
     GpuGeneration,
     GenerationRunning,
     GpuSlot,
     GpuSlotContent,
     ICLoraState,
+    MsrPipelineState,
     RetakePipelineState,
     VideoPipelineState,
 )
@@ -168,8 +170,11 @@ class PipelinesHandler(StateHandlerBase):
         config: RuntimeConfig,
         gpu_info: GpuInfo,
         high_res_enabled: Callable[[], bool] | None = None,
+        msr_pipeline_class: type[MsrPipelineLike] | None = None,
     ) -> None:
         super().__init__(state, lock, config, gpu_info=gpu_info)
+        # None loads LTXMsrPipeline lazily (heavy imports). Tests inject a fake.
+        self._msr_pipeline_class = msr_pipeline_class
         self._high_res_enabled = high_res_enabled or (lambda: False)
         self._text_handler = text_handler
         self._gpu_cleaner = gpu_cleaner
@@ -201,16 +206,6 @@ class PipelinesHandler(StateHandlerBase):
                 raise RuntimeError("Generation already running; cannot swap pipelines")
             case _:
                 return
-
-    def _assert_invariants(self) -> None:
-        match self.state.gpu_slot:
-            case GpuSlot(active_pipeline=active_pipeline):
-                gpu_has_image_generation_pipeline = isinstance(active_pipeline, ImageGenerationPipeline)
-            case _:
-                gpu_has_image_generation_pipeline = False
-
-        if gpu_has_image_generation_pipeline and self.state.cpu_slot is not None:
-            raise RuntimeError("Invariant violation: image generation pipeline cannot be in both GPU and CPU slots")
 
     def _install_text_patches_if_needed(self) -> None:
         te = self.state.text_encoder
@@ -311,42 +306,13 @@ class PipelinesHandler(StateHandlerBase):
         with self._lock:
             self._ensure_no_running_generation()
             self.state.gpu_slot = None
-            self._assert_invariants()
+        transformer_residency.forget()
         self._gpu_cleaner.cleanup()
-
-    def park_image_generation_pipeline_on_cpu(self) -> None:
-        image_generation_pipeline: ImageGenerationPipeline | None = None
-
-        with self._lock:
-            if self.state.gpu_slot is None:
-                return
-
-            active = self.state.gpu_slot.active_pipeline
-            if not isinstance(active, ImageGenerationPipeline):
-                return
-
-            if isinstance(self.state.active_generation, GpuGeneration) and isinstance(
-                self.state.active_generation.state, GenerationRunning
-            ):
-                raise RuntimeError("Cannot park image generation pipeline while generation is running")
-
-            image_generation_pipeline = active
-            self.state.gpu_slot = None
-
-        assert image_generation_pipeline is not None
-        image_generation_pipeline.to("cpu")
-        self._gpu_cleaner.cleanup()
-
-        with self._lock:
-            self.state.cpu_slot = CpuSlot(active_pipeline=image_generation_pipeline)
-            self._assert_invariants()
 
     def load_image_generation_pipeline_to_gpu(self) -> ImageGenerationPipeline:
         resident = self._resident_matching(ImageGenerationPipeline, lambda _: True)
         if resident is not None:
             return resident
-
-        image_generation_pipeline: ImageGenerationPipeline | None = None
 
         # Cold zit loads read weights off disk: same proof-of-life hold as
         # the GPU swaps so a slow load reads as busy, not hung.
@@ -354,31 +320,20 @@ class PipelinesHandler(StateHandlerBase):
             # A resident video pipeline is released before zit allocates, as in
             # _swap_gpu_pipeline: both models must not be resident at once on a
             # tight card. A queued image job often runs right after a video job.
+            # Nothing parks an evicted zit on CPU (it would sit in RAM under the next
+            # video job), so every load after an eviction reads it from disk again.
             self._evict_gpu_pipeline_for_swap()
-            with self._lock:
-                match self.state.cpu_slot:
-                    case CpuSlot(active_pipeline=stored):
-                        image_generation_pipeline = stored
-                        self.state.cpu_slot = None
-                    case _:
-                        image_generation_pipeline = None
-
-            if image_generation_pipeline is None:
-                zit_path = get_existing_cp_path(self.models_dir, IMG_GEN_MODEL_CP_ID)
-                image_generation_pipeline = self._image_generation_pipeline_class.create(str(zit_path), self._runtime_device)
-            else:
-                image_generation_pipeline.to(self._runtime_device)
+            zit_path = get_existing_cp_path(self.models_dir, IMG_GEN_MODEL_CP_ID)
+            image_generation_pipeline = self._image_generation_pipeline_class.create(str(zit_path), self._runtime_device)
 
             self._gpu_cleaner.cleanup()
 
             with self._lock:
                 self.state.gpu_slot = GpuSlot(active_pipeline=image_generation_pipeline)
-                self._assert_invariants()
 
         return image_generation_pipeline
 
     def _evict_gpu_pipeline_for_swap(self) -> None:
-        should_park_image_generation_pipeline = False
         should_cleanup = False
 
         with self._lock:
@@ -386,29 +341,21 @@ class PipelinesHandler(StateHandlerBase):
             if self.state.gpu_slot is None:
                 return
 
-            active = self.state.gpu_slot.active_pipeline
-            if isinstance(active, ImageGenerationPipeline):
-                should_park_image_generation_pipeline = True
-            else:
-                self.state.gpu_slot = None
-                self._assert_invariants()
-                should_cleanup = True
-            # Drop the local ref before cleanup runs below: in the drop arm
-            # this frame is the last owner, and gc.collect() cannot free the
-            # weights while it still names the pipeline. The evict-retry
-            # re-samples free VRAM right after this returns.
-            del active
+            # Nothing keeps a reference past this point, so cleanup below can free the weights.
+            # The evict-retry re-samples free VRAM right after this returns.
+            self.state.gpu_slot = None
+            should_cleanup = True
 
-        if should_park_image_generation_pipeline:
-            self.park_image_generation_pipeline_on_cpu()
-        elif should_cleanup:
+        if should_cleanup:
+            # Before cleanup: the residency record still owns the dropped pipeline's stages.
+            transformer_residency.forget()
             self._gpu_cleaner.cleanup()
 
     def evict_resident_pipeline(self) -> None:
         """Drop the resident pipeline (if any), freeing the VRAM it holds.
 
-        Same mechanics as a pipeline swap: image pipelines park to CPU (preserved),
-        video pipelines are dropped and rebuilt by the subsequent load on admit. No-op
+        Every pipeline is dropped and rebuilt by the subsequent load on admit (image
+        pipelines included, so their weights do not stay in RAM). No-op
         when the slot is empty. Callers must hold the GPU slot pre-start (no Running
         generation); the swap guard refuses otherwise. Shared by prompt enhancement
         (needs the VRAM for Gemma) and the budget evict-retry (needs a bare card to
@@ -449,7 +396,6 @@ class PipelinesHandler(StateHandlerBase):
             state = create()
             with self._lock:
                 self.state.gpu_slot = GpuSlot(active_pipeline=state)
-                self._assert_invariants()
             return state
 
     def load_gpu_pipeline(
@@ -578,6 +524,65 @@ class PipelinesHandler(StateHandlerBase):
 
             state = self._swap_gpu_pipeline(_create)
         return state
+
+    def load_msr(
+        self,
+        lora_path: str,
+        lora_strength: float,
+        mode: LocalGenerationMode,
+        *,
+        ltx_model_id: LTXLocalModelId,
+    ) -> MsrPipelineState:
+        """Load the Multiple Subject Reference pipeline. The slot holds it like an IC-LoRA pipeline."""
+        self._install_text_patches_if_needed()
+        model_id = self._require_downloaded_ltx_model_id(ltx_model_id)
+        gemma_root = self._text_handler.resolve_gemma_root(model_id=model_id)
+        paths = self._resolve_ltx_paths(model_id, gemma_root)
+        state = self._resident_matching(
+            MsrPipelineState,
+            lambda s: (
+                s.lora_path == lora_path
+                and s.lora_strength == lora_strength
+                and s.loading_mode == mode
+                and s.gemma_root == gemma_root
+                and s.ltx_model_id == model_id
+                and s.video_vae_path == paths.video_vae_path
+            ),
+        )
+        if state is not None:
+            return state
+
+        def _create() -> MsrPipelineState:
+            pipeline_class = self._msr_pipeline_class
+            if pipeline_class is None:
+                from inference.msr.ltx_msr_pipeline import LTXMsrPipeline
+
+                pipeline_class = LTXMsrPipeline
+            pipeline = pipeline_class.create(
+                paths.checkpoint_path,
+                paths.gemma_root,
+                paths.upsampler_path,
+                lora_path,
+                self.config.device,
+                lora_strength,
+                offload_mode=self._offload_mode(
+                    mode, cpu_ram_floor_gb=WINDOWS_ICLORA_CPU_STREAMING_RAM_GB
+                ),
+                video_vae_path=paths.video_vae_path,
+                audio_vae_path=paths.audio_vae_path,
+                duration_head_path=paths.duration_head_path,
+            )
+            return MsrPipelineState(
+                pipeline=pipeline,
+                lora_path=lora_path,
+                lora_strength=lora_strength,
+                ltx_model_id=model_id,
+                loading_mode=mode,
+                gemma_root=gemma_root,
+                video_vae_path=paths.video_vae_path,
+            )
+
+        return self._swap_gpu_pipeline(_create)
 
     def load_a2v_pipeline(
         self,

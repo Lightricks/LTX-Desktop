@@ -84,7 +84,7 @@ Each log line names the lane and the generation id.
 
 ## Borrow the GPU from another lane
 
-A job in another lane that needs the GPU for a short step (for example a Gemma prompt rewrite) must use `GenerationHandler.try_lease_idle_gpu`. The lease never waits. It succeeds only when no local job runs, no local row waits and nobody else waits for the GPU. A granted lease evicts the diffusion stage cache first, so the borrowed step does not load next to a cached transformer. When the lease fails, the job must use a provider-side fallback. A job that already holds the GPU slot (a fal job on the local lane under the kill switch) does not lease: `JobSession.holds_gpu_slot` is true.
+A job in another lane that needs the GPU for a short step (for example a Gemma prompt rewrite) must use `GenerationHandler.try_lease_idle_gpu`. The lease never waits. It succeeds only when no local job runs, no local row waits and nobody else waits for the GPU. A granted lease evicts the resident transformer first (`transformer_residency.evict()`), so the borrowed step does not load next to it. When the lease fails, the job must use a provider-side fallback. A job that already holds the GPU slot (a fal job on the local lane under the kill switch) does not lease: `JobSession.holds_gpu_slot` is true.
 
 ## Prompt rewrite of a fal image job
 
