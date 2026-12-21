@@ -185,6 +185,15 @@ function imageBadges(params: Record<string, unknown> | null): string[] {
   return badges;
 }
 
+/**
+ * The descriptions a run sent, or "". A Multiple Subject Reference run's model reads them first,
+ * then the script, so a result shows them above its prompt.
+ */
+export function generationDescriptions(generation: GenerationPresentationSource): string {
+  const params = readGenerationParams(generation.spec);
+  return typeof params?.descriptions === "string" ? params.descriptions.trim() : "";
+}
+
 export function generationPresentation(
   generation: GenerationPresentationSource,
 ): GenerationPresentation {

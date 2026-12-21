@@ -80,6 +80,12 @@ interface GenerationState {
 
 type GenerateVideoRequest = ApiRequestBodyOf<'generateVideo'>
 type GenerateImageRequest = ApiRequestBodyOf<'generateImage'>
+export type DirectGenerationSurface = NonNullable<GenerateVideoRequest['analyticsSurface']>
+
+interface UseGenerationOptions {
+  /** The screen label on generation analytics. */
+  analyticsSurface?: DirectGenerationSurface
+}
 
 interface UseGenerationReturn extends GenerationState {
   generate: (
@@ -153,7 +159,7 @@ function getPhaseMessage(phase: string): string {
   }
 }
 
-export function useGeneration(): UseGenerationReturn {
+export function useGeneration({ analyticsSurface = 'genspace' }: UseGenerationOptions = {}): UseGenerationReturn {
   const { settings: appSettings, shouldImageGenerateWithFalApi, shouldVideoGenerateWithLtxApi, refreshSettings } = useAppSettings()
   const [state, setState] = useState<GenerationState>({
     isGenerating: false,
@@ -333,7 +339,10 @@ export function useGeneration(): UseGenerationReturn {
         // Start generation (HTTP POST - synchronous, returns when done)
         // Do not abort this POST: liveness suppression stays up until the
         // backend returns {status: "cancelled"} and the GPU job unwinds.
-        const result = await ApiClient.generateVideo(body as unknown as GenerateVideoRequest)
+        const result = await ApiClient.generateVideo({
+          ...(body as unknown as GenerateVideoRequest),
+          analyticsSurface,
+        })
         shouldApplyPollingUpdates = false
         if (!result.ok) {
           setState(prev => ({
@@ -387,7 +396,7 @@ export function useGeneration(): UseGenerationReturn {
         }
       }
     })
-  }, [shouldImageGenerateWithFalApi, shouldVideoGenerateWithLtxApi])
+  }, [analyticsSurface, shouldImageGenerateWithFalApi, shouldVideoGenerateWithLtxApi])
 
   const cancel = useCallback(() => {
     let claimedCancelling = false
@@ -508,6 +517,7 @@ export function useGeneration(): UseGenerationReturn {
           // requires it — send the default rather than the edit-only setting when not editing.
           strength: isEditing ? (settings.imageEditStrength ?? 0.6) : 0.6,
           ...(isEditing ? { imagePath: editSource } : {}),
+          analyticsSurface,
         }
         const result = await ApiClient.generateImage(imageRequest)
 
@@ -566,7 +576,7 @@ export function useGeneration(): UseGenerationReturn {
         }
       }
     })
-  }, [appSettings.hasFalApiKey, shouldImageGenerateWithFalApi, shouldVideoGenerateWithLtxApi, refreshSettings])
+  }, [analyticsSurface, appSettings.hasFalApiKey, shouldImageGenerateWithFalApi, shouldVideoGenerateWithLtxApi, refreshSettings])
 
   const reset = useCallback(() => {
     clearRecoveryPolling()

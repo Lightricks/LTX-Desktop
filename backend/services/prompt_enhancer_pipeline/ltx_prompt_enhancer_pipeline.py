@@ -2,7 +2,8 @@
 
 Builds the Gemma text encoder fresh for a single enhance call and frees it — matching every
 other local Gemma usage in this codebase (``ltx_pipelines.utils.blocks.PromptEncoder.__call__``
-loads/frees it per text-encoding call too; none of them keep it resident). The full
+loads/frees it per text-encoding call too; none of them keep it resident). A caller that makes
+several calls in one request wraps them in ``loaded()``, which builds it once for the block. The full
 generation model (including ``lm_head``) is what gets built here, which is why direct
 ``generate()``-based enhancement is available at no extra VRAM cost over plain encoding.
 
@@ -25,7 +26,8 @@ padding step.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -42,12 +44,46 @@ def _generation_kwargs(text_encoder: "LTXGemmaTextEncoder") -> dict[str, Any]:
     return cast(dict[str, Any], cast(Any, text_encoder)._default_generation_kwargs())
 
 
+def _reply_only_ngram_block(kwargs: dict[str, Any], prompt_length: int) -> dict[str, Any]:
+    """``kwargs`` with ``no_repeat_ngram_size`` applied to the reply only.
+
+    transformers counts the prompt too for a decoder-only model, so the reply could not copy five
+    tokens of its input: a quoted line Enhance must keep, or an image's own description. Greedy
+    decoding then took the next token, often the same word without its leading space ("with
+    yellow" became "withyellow"). Inside the reply the block still stops loops.
+    """
+    size = int(kwargs.pop("no_repeat_ngram_size", 0) or 0)
+    if size <= 0:
+        return kwargs
+    from transformers import LogitsProcessor, LogitsProcessorList
+
+    class _NoRepeatInReply(LogitsProcessor):
+        def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
+            for row in range(input_ids.shape[0]):
+                reply = cast(list[int], cast(Any, input_ids[row, prompt_length:]).tolist())
+                if len(reply) < size:
+                    continue
+                prefix = reply[len(reply) - size + 1 :]
+                banned = [
+                    reply[start + size - 1]
+                    for start in range(len(reply) - size + 1)
+                    if reply[start : start + size - 1] == prefix
+                ]
+                if banned:
+                    scores[row, banned] = -float("inf")
+            return scores
+
+    return {**kwargs, "logits_processor": LogitsProcessorList([_NoRepeatInReply()])}
+
+
 def _generate(
     text_encoder: "LTXGemmaTextEncoder",
     messages: list[dict[str, object]],
     image: "torch.Tensor | list[torch.Tensor] | None",
     seed: int,
     max_new_tokens_floor: int | None = None,
+    block_repeats: bool = True,
+    reply_start: str = "",
 ) -> str:
     # transformers' Gemma3Processor/Gemma3ForConditionalGeneration stubs don't type these
     # dynamically-attached attributes precisely enough for strict mode; loosen locally rather
@@ -58,7 +94,7 @@ def _generate(
 
     text = encoder.processor.tokenizer.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True
-    )
+    ) + reply_start
     model_inputs = encoder.processor(text=text, images=image, return_tensors="pt").to(encoder.model.device)
 
     fork_devices = [encoder.model.device] if encoder.model.device.type == "cuda" else []
@@ -67,9 +103,15 @@ def _generate(
         kwargs = dict(_generation_kwargs(text_encoder))
         if max_new_tokens_floor is not None:
             kwargs["max_new_tokens"] = max(int(kwargs.get("max_new_tokens", 0)), max_new_tokens_floor)
+        if block_repeats:
+            kwargs = _reply_only_ngram_block(kwargs, len(model_inputs.input_ids[0]))
+        else:
+            # An MSR script repeats its shot openings ("[3s] The camera"); blocked, the model
+            # wrote the word without its space ("Thecamera").
+            kwargs.pop("no_repeat_ngram_size", None)
         outputs = encoder.model.generate(**model_inputs, **kwargs)
         generated_ids = outputs[0][len(model_inputs.input_ids[0]) :]
-        return cast(str, encoder.processor.tokenizer.decode(generated_ids, skip_special_tokens=True))
+        return reply_start + cast(str, encoder.processor.tokenizer.decode(generated_ids, skip_special_tokens=True))
 
 
 def _default_system_prompt(text_encoder: "LTXGemmaTextEncoder", *, t2v: bool) -> str:
@@ -95,6 +137,29 @@ class LtxPromptEnhancerPipeline:
     def __init__(self, gemma_root: str, device: str) -> None:
         self._gemma_root = gemma_root
         self._device = device
+        self._held_encoder: LTXGemmaTextEncoder | None = None
+
+    @contextmanager
+    def loaded(self) -> Iterator[None]:
+        """Hold one text encoder for every enhance call inside the block, then free it."""
+        from ltx_pipelines.utils.gpu_model import gpu_model
+
+        with gpu_model(self._build_text_encoder()) as text_encoder:
+            self._held_encoder = text_encoder
+            try:
+                yield
+            finally:
+                self._held_encoder = None
+
+    @contextmanager
+    def _text_encoder(self) -> Iterator["LTXGemmaTextEncoder"]:
+        if self._held_encoder is not None:
+            yield self._held_encoder
+            return
+        from ltx_pipelines.utils.gpu_model import gpu_model
+
+        with gpu_model(self._build_text_encoder()) as text_encoder:
+            yield text_encoder
 
     def _build_text_encoder(self) -> "LTXGemmaTextEncoder":
         # Mirrors ltx_pipelines.utils.blocks.PromptEncoder's non-streaming text-encoder build,
@@ -124,15 +189,16 @@ class LtxPromptEnhancerPipeline:
         system_prompt: str | None,
         seed: int,
         negative_prompt: str = "",
+        max_output_tokens: int | None = None,
+        block_repeats: bool = True,
+        reply_start: str = "",
     ) -> str:
-        from ltx_pipelines.utils.gpu_model import gpu_model
-
         from services.prompt_enhancement import (
             with_negative_prompt_rules,
             with_user_negative_prompt,
         )
 
-        with gpu_model(self._build_text_encoder()) as text_encoder:
+        with self._text_encoder() as text_encoder:
             resolved_system_prompt = with_negative_prompt_rules(
                 system_prompt or _default_system_prompt(text_encoder, t2v=True),
                 negative_prompt,
@@ -141,7 +207,15 @@ class LtxPromptEnhancerPipeline:
                 {"role": "system", "content": resolved_system_prompt},
                 {"role": "user", "content": with_user_negative_prompt(f"user prompt: {prompt}", negative_prompt)},
             ]
-            return _generate(text_encoder, messages, image=None, seed=seed)
+            return _generate(
+                text_encoder,
+                messages,
+                image=None,
+                seed=seed,
+                max_new_tokens_floor=max_output_tokens,
+                block_repeats=block_repeats,
+                reply_start=reply_start,
+            )
 
     def enhance_i2v(
         self,
@@ -198,8 +272,6 @@ class LtxPromptEnhancerPipeline:
         role: VideoRole | None = None,
         negative_prompt: str = "",
     ) -> str:
-        from ltx_pipelines.utils.gpu_model import gpu_model
-
         from services.prompt_enhancement import (
             video_role_max_output_tokens,
             with_negative_prompt_rules,
@@ -216,7 +288,7 @@ class LtxPromptEnhancerPipeline:
             tensors.append(_image_tensor(path))
         user_content.append({"type": "text", "text": with_user_negative_prompt(user_text, negative_prompt)})
 
-        with gpu_model(self._build_text_encoder()) as text_encoder:
+        with self._text_encoder() as text_encoder:
             resolved_system_prompt = system_prompt or _default_system_prompt(text_encoder, t2v=False)
             if role is not None:
                 resolved_system_prompt = with_video_role_rules(resolved_system_prompt, role)

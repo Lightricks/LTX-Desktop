@@ -26,7 +26,7 @@ from runtime_config.model_download_specs import (
     resolve_model_path,
 )
 from state.app_settings import UpdateSettingsRequest
-from state.app_state_types import CpuSlot, GpuSlot, ICLoraState, RetakePipelineState, VideoPipelineState
+from state.app_state_types import GpuSlot, ICLoraState, RetakePipelineState, VideoPipelineState
 from tests.conftest import _IC_LORA_MODEL_ID
 
 

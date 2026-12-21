@@ -32,6 +32,9 @@ EditContextMode: TypeAlias = Literal["long", "short"]
 # The mode a request, a preflight and a window use when none is stated.
 DEFAULT_EDIT_CONTEXT_MODE: EditContextMode = "long"
 
+# Denoising loop of every stage of an IC-LoRA run.
+IcLoraSampler: TypeAlias = Literal["euler", "euler_ancestral"]
+
 # Look-still frame for Layout To Render. Upstream rejects a negative index, so
 # the pipeline keeps the still apart from the clip frames.
 REFERENCE_STILL_FRAME_IDX = -1

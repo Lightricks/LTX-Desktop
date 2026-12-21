@@ -8,6 +8,8 @@ import logging
 from io import BytesIO
 from pathlib import Path
 
+import pytest
+
 import ltx_pipelines.utils.gpu_model as ltx_gpu_model
 from PIL import Image
 from api_types import (
@@ -1186,8 +1188,8 @@ class TestApiProvider:
         monkeypatch.setattr(LtxPromptEnhancerPipeline, "_build_text_encoder", lambda self: object())
         monkeypatch.setattr(ltx_mod, "_default_system_prompt", lambda _enc, *, t2v: "default system")
 
-        def fake_generate(_enc, messages, *, image, seed, max_new_tokens_floor=None):
-            del image, seed, max_new_tokens_floor
+        def fake_generate(_enc, messages, *, image, seed, max_new_tokens_floor=None, block_repeats=True, reply_start=""):
+            del image, seed, max_new_tokens_floor, block_repeats, reply_start
             captured_messages.append(messages)
             return "a sharp fox in the snow"
 
@@ -1214,6 +1216,25 @@ class TestImageMediaType:
         call = fake_services.prompt_enhancer_pipeline.enhance_t2v_calls[0]
         assert "Z-Image-Turbo" in call["system_prompt"]
         assert "text-to-image" in call["system_prompt"]
+
+    def test_a_preset_uses_its_own_system_prompt(self, client, fake_services, create_fake_model_files):
+        create_fake_model_files(model_id=_LOCAL_ENHANCER_MODEL_ID)
+        r = client.post(
+            "/api/enhance-prompt",
+            json={"prompt": "a grandpa", "mediaType": "image", "preset": "msr-character"},
+        )
+        assert r.status_code == 200
+        call = fake_services.prompt_enhancer_pipeline.enhance_t2v_calls[0]
+        assert "character reference sheet" in call["system_prompt"].lower()
+
+    @pytest.mark.parametrize(
+        "extra", [{"mediaType": "video"}, {"mediaType": "image", "imagePath": "/tmp/x.png"}]
+    )
+    def test_a_preset_is_refused_for_video_and_for_an_edit(self, client, extra):
+        r = client.post(
+            "/api/enhance-prompt", json={"prompt": "a grandpa", "preset": "msr-character", **extra}
+        )
+        assert r.status_code == 422
 
     def test_editing_uses_image_edit_system_prompt_and_routes_to_i2v(
         self, client, fake_services, create_fake_model_files, make_test_image, tmp_path

@@ -542,6 +542,34 @@ def _insert_history_run(
     )
 
 
+def test_msr_runs_do_not_set_the_machine_factor(tmp_path: Path) -> None:
+    """Neither path keeps the reference split, so the IC-LoRA law would misread an MSR wall time."""
+    store = SqliteStore(tmp_path)
+    msr_bucket = dataclasses.replace(
+        _BUCKET, feature="iclora", adapter_id="multi-subject-reference", stage_mode="stage_2_lora"
+    )
+    store.widen_device_frontier(
+        _5090,
+        CALIBRATION_EPOCH,
+        msr_bucket,
+        FrontierPoint(
+            point=EnvelopePoint(seq=36_080, canvas_px=1280 * 704, windows=1),
+            peak_growth_bytes=8 * _GIB,
+            wall_s=1839.0,
+        ),
+        priced_gib=17.13,
+        generation_id="msr-frontier",
+    )
+    conn = sqlite3.connect(tmp_path / "store.sqlite3")
+    meta = '{"mediaType":"video","metadata":{"width":1280,"height":704,"durationMs":5000,"fps":24}}'
+    for idx in range(3):
+        _insert_history_run(conn, f"msr-{idx}", "multi-subject-reference", meta, dur_ms=1_839_000, idx=idx)
+    conn.commit()
+    conn.close()
+
+    assert store.load_device_machine_factor(_5090, CALIBRATION_EPOCH) is None
+
+
 def test_history_skips_rows_with_odd_stored_values_instead_of_raising(tmp_path: Path) -> None:
     """A float or an absurd duration in stored metadata must not abort the startup load."""
     store = SqliteStore(tmp_path)

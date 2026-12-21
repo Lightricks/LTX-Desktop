@@ -66,8 +66,8 @@ async function refreshEnv(){
   let e; try { e = await jget('/api/env'); } catch { return; }
   if(e.cuda == null) return;                 // unknown yet (token not set?) — retry next tick
   envKnown = true;
-  // Off CUDA (e.g. Apple Silicon / MPS): Torch Compile and the diffusion-stage-cache
-  // patch are no-ops, so hide their toggles and the patch/compile-specific runs — only
+  // Off CUDA (e.g. Apple Silicon / MPS): Torch Compile and transformer residency
+  // are no-ops, so hide their toggles and the residency/compile-specific runs — only
   // the scenario sweeps (and general metrics like cold-start) apply.
   document.body.classList.toggle('no-cuda', !e.cuda);
 }

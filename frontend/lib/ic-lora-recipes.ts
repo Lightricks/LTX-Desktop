@@ -34,9 +34,10 @@ export type IcLoraRecipeSection = "post-production" | "vfx" | "marketing";
 
 /**
  * What a recipe takes as input: one clip (`video`), a list of images that join into one
- * sheet (`sheet`), or one image with a path drawn on it (`track`).
+ * sheet (`sheet`), one image with a path drawn on it (`track`), or subject images with
+ * optional voice clips (`msr`).
  */
-export type IcLoraRecipeKind = "video" | "sheet" | "track";
+export type IcLoraRecipeKind = "video" | "sheet" | "track" | "msr";
 
 /** Form controls a recipe fixes to its catalog defaults instead of showing. */
 export type IcLoraRecipeHiddenField = "prompt" | "audioMode" | "loraStrength";
@@ -437,6 +438,38 @@ export const IC_LORA_RECIPES = [
         "https://huggingface.co/Lightricks/LTX-2.3-22b-IC-LoRA-Union-Control",
     },
   },
+  {
+    id: "multi-subject-reference",
+    // Subject images, a scene and voice clips go in as reference tokens. No control clip.
+    kind: "msr",
+    catalogId: "multi-subject-reference",
+    path: paths.multiSubjectReference,
+    title: "Multiple Subject Reference",
+    description:
+      "Cast up to four people or objects from images, with an optional scene and voices, in one clip.",
+    // The descriptions and script of the example clip. They name the packaged inputs:
+    // the hedgehog, the owl (with its voice), the cup and the cafe scene.
+    demoDescriptions:
+      "Image 1: Character, hedgehog, small build, brown spiky fur, no accessories, light green apron with white buttons and a front pocket, cheerful and friendly, stop-motion clay animation style, realistic texture.\nImage 2: Character, owl, plump build, brown feathers, grey knitted scarf, sleepy mood, stop-motion clay animation style, realistic texture.\nImage 3: Object, coffee cup with saucer, round shape, ceramic material, white and red with a thin white stripe, plain markings, stop-motion clay animation style, realistic texture.\nImage 4: Scene, cozy cafe interior, foreground wooden counter with espresso machine and stools, midground open floor space with tables and chairs, background large rain-streaked window showing a dark rainy evening, warm indoor lighting, stop-motion clay animation style, realistic texture.\nAudio 2: Voice, belongs only to Image 2.",
+    demoPrompt:
+      '[3s] The camera axis stays fixed, Image 1 stands behind the wooden counter on the left, and Image 2 sits on a tall stool in front of the counter on the right, matching Image 4, with a slow dolly push-in about 10%, as Image 1 slides Image 3 across the counter to Image 2 | [2s] The camera cuts to a close-up of Image 2, keeping the face visible, as Image 2 yawns and says "Make it a double, please." | [3s] The camera cuts to a side medium two-shot across the counter, as Image 1 nods and pours more coffee into Image 3 while Image 2 stays silent with the lips closed',
+    placeholder:
+      "Wide shot on the beach, Image 1 on the left holding Image 3, Image 2 on the right. | The camera cuts to a close-up of Image 1, who says \"Ready?\"",
+    hiddenFields: [],
+    cutout: false,
+    // The authors' workflow runs 1280x704 at 24 fps. The example clip runs 8 seconds.
+    homeDefaults: { loraStrength: 1, fps: 24, seconds: 8 },
+    section: "marketing",
+    listing: {
+      blurb:
+        "Put up to four subjects from your images into one generated clip. A scene image sets the place, and up to two subjects can speak with their own voice clip.",
+      categories: "Marketing, Characters",
+      typeLabel: "IC-LoRA",
+      baseModel: "ltx-2.5",
+      huggingfaceUrl: "https://huggingface.co/LiconStudio/LTX-2.5-Multiple-Subject-Reference",
+      credit: { name: "LiconStudio", affiliation: "community" },
+    },
+  },
 ] as const satisfies readonly {
   readonly kind: IcLoraRecipeKind;
   readonly section: IcLoraRecipeSection;
@@ -448,7 +481,12 @@ export type IcLoraRecipeId = (typeof IC_LORA_RECIPES)[number]["id"];
 export type IcLoraSheetRecipeId = IcLoraSheetRecipe["id"];
 /** The recipes with an image and a path as input. */
 export type IcLoraTrackRecipeId = IcLoraTrackRecipe["id"];
-export type IcLoraVideoRecipeId = Exclude<IcLoraRecipeId, IcLoraSheetRecipeId | IcLoraTrackRecipeId>;
+/** The recipes with subject images as input. */
+export type IcLoraMsrRecipeId = IcLoraMsrRecipe["id"];
+export type IcLoraVideoRecipeId = Exclude<
+  IcLoraRecipeId,
+  IcLoraSheetRecipeId | IcLoraTrackRecipeId | IcLoraMsrRecipeId
+>;
 /** An image input of a recipe. A row without one omits `referenceImage`. */
 export interface IcLoraReferenceImage {
   readonly label: string;
@@ -472,9 +510,14 @@ export type IcLoraTrackRecipe = Extract<
   { readonly kind: "track" }
 >;
 
+export type IcLoraMsrRecipe = Extract<
+  (typeof IC_LORA_RECIPES)[number],
+  { readonly kind: "msr" }
+>;
+
 export type IcLoraRecipe = Exclude<
   (typeof IC_LORA_RECIPES)[number],
-  { readonly kind: "sheet" | "track" }
+  { readonly kind: "sheet" | "track" | "msr" }
 > & {
   readonly referenceImage?: IcLoraReferenceImage;
   /**
@@ -606,6 +649,18 @@ export function getIcLoraTrackRecipe(id: IcLoraTrackRecipeId): IcLoraTrackRecipe
   const recipe = findRecipeRow(id);
   if (recipe.kind !== "track") {
     throw new Error(`Not an image-and-path IC-LoRA recipe: ${id}`);
+  }
+  return recipe;
+}
+
+export function isIcLoraMsrRecipeId(value: string | undefined): value is IcLoraMsrRecipeId {
+  return IC_LORA_RECIPES.some((recipe) => recipe.id === value && recipe.kind === "msr");
+}
+
+export function getIcLoraMsrRecipe(id: IcLoraMsrRecipeId): IcLoraMsrRecipe {
+  const recipe = findRecipeRow(id);
+  if (recipe.kind !== "msr") {
+    throw new Error(`Not a subject-reference IC-LoRA recipe: ${id}`);
   }
   return recipe;
 }

@@ -24,7 +24,7 @@ def route_generate_image(
 ) -> GenerateImageResponse:
     """POST /api/generate-image."""
     details = desktop_generation_details(
-        surface="genspace",
+        surface=req.analyticsSurface,
         feature="image-to-image" if req.imagePath else "text-to-image",
         kind="image",
         execution=image_execution(

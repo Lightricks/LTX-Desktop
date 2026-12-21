@@ -14,6 +14,7 @@ from _routes._errors import HTTPError
 from services.audio_trim import extract_audio_asset, trim_audio_asset
 from services.video_frame import extract_frame_asset
 from services.video_trim import trim_video_asset
+from services.prompt_enhancement.msr_descriptions import ImageOrigin
 from services.store import Store
 from services.records import (
     AssetInUseError,
@@ -79,6 +80,25 @@ class AssetHandler:
             return self._db.get_asset_producer_id(asset_id)
         except UnavailableError as exc:
             raise HTTPError(503, "STORE_UNAVAILABLE") from exc
+
+    def image_origin(self, asset_id: str) -> ImageOrigin | None:
+        """The Create with AI preset and prompt that made this image, or None for an upload."""
+        producer = self.get_producer_id(asset_id)
+        if producer is None:
+            return None
+        try:
+            record = self._db.get_generation(producer)
+        except UnavailableError as exc:
+            raise HTTPError(503, "STORE_UNAVAILABLE") from exc
+        if record is None or record.feature != "text-to-image":
+            return None
+        params = record.spec.get("params")
+        if not isinstance(params, dict):
+            return None
+        prompt, preset = params.get("prompt"), params.get("preset")
+        if not isinstance(prompt, str):
+            return None
+        return ImageOrigin(preset=preset if isinstance(preset, str) else None, prompt=prompt)
 
     def list_assets(
         self, query: AssetListQuery, *, tombstone_missing: bool = True

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import logging
+import tempfile
+import wave
 from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 import torch
@@ -14,10 +18,12 @@ from inference.audio_channels import stereo_waveform
 from inference.fast_video_pipeline.nag_config import NagConfig
 from inference.common import encode_segments_output, video_chunks_number
 from inference.common import AudioOrNone, PipelineTilingType, TilingConfigType
+from inference.types import IcLoraSampler
 
 if TYPE_CHECKING:
-    from ltx_pipelines.chunks import ChunkConfig
-    from ltx_pipelines.utils.media_io import PlaybackSegment
+    from ltx_core.types import Audio
+    from ltx_pipelines.chunks import ChunkConfig, OutOfClipGuideRepeat
+    from ltx_pipelines.utils.media_io import AudioInput, PlaybackSegment
     from ltx_pipelines.utils.types import ImageConditioningInput as LtxImageInput
     from ltx_pipelines.utils.types import PipelineOutput
 
@@ -38,7 +44,13 @@ class PipelineKwargs(TypedDict):
     tiling_config: PipelineTilingType
     skip_stage_2: bool
     conditioning_attention_mask: torch.Tensor | None
+    out_of_clip_guides: OutOfClipGuideRepeat
     nag: NagConfig | None
+    sampler: IcLoraSampler
+    # Source audio with ``refine_audio=False`` is frozen on every stage, and upstream then
+    # attaches the source waveform to each chunk.
+    audio: AudioInput | None
+    refine_audio: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +127,71 @@ def plan_chunks(
         config=config,
     )
     return config, len(layouts)
+
+
+# Upstream counts audio in latent frames, 25 per second, and rounds. A track that ends a few
+# milliseconds before the clip can round to one frame fewer and be refused. Less than one
+# latent frame short, its tail is padded with silence; more than that keeps the mux path.
+_PAD_LIMIT_S = 1 / 25
+
+
+@contextmanager
+def conditioning_audio(path: str, *, num_frames: int, frame_rate: float) -> Iterator[AudioInput | None]:
+    """The source track as frozen audio conditioning, or None when it cannot cover the clip.
+
+    Upstream refuses a track that is missing or shorter than the clip, with the same check.
+    Such a track keeps the mux path in ``resolve_output_segments``. A track less than one
+    audio latent frame short is padded with silence into a temp WAV, which is deleted on exit.
+    """
+    from ltx_pipelines.ic_lora import _validate_source_audio  # pyright: ignore[reportPrivateUsage]
+    from ltx_pipelines.utils.helpers import audio_duration_seconds, snap_frames_to_grid
+    from ltx_pipelines.utils.media_io import AudioInput, decode_audio_from_file
+
+    audio = AudioInput(path=Path(path))
+    duration = snap_frames_to_grid(num_frames) / frame_rate
+    source = decode_audio_from_file(path, torch.device("cpu"), 0.0, duration)
+    if source is None:
+        yield None
+        return
+    refusal: ValueError | None = None
+    try:
+        _validate_source_audio(source, audio=audio, duration=duration)
+    except ValueError as exc:
+        refusal = exc
+    if refusal is None:
+        yield audio
+        return
+    shortfall = duration - audio_duration_seconds(source)
+    if shortfall >= _PAD_LIMIT_S:
+        logger.info("[ic-lora] source audio muxed, not conditioned: %s", refusal)
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="ltx-ic-lora-audio-", ignore_cleanup_errors=True) as scratch:
+        padded = Path(scratch) / "source-audio.wav"
+        # One latent frame past the clip: upstream crops to the clip, and padding to exactly
+        # the clip could round down again.
+        _write_padded_wav(source, padded, seconds=duration + _PAD_LIMIT_S)
+        logger.info(
+            "[ic-lora] source audio %.0f ms short of the %.2fs clip: tail padded with silence, conditioned",
+            shortfall * 1000,
+            duration,
+        )
+        yield AudioInput(path=padded)
+
+
+def _write_padded_wav(source: Audio, path: Path, *, seconds: float) -> None:
+    """Write ``source`` as 32-bit PCM, with silence after it up to ``seconds``."""
+    # float64: float32 rounds the ceiling 2**31 - 1 up to 2**31, which wraps to -2**31 in <i4,
+    # so a full-scale positive sample would flip sign and click.
+    waveform = source.waveform.reshape(-1, source.waveform.shape[-1]).to(torch.float64)
+    target = max(waveform.shape[-1], round(seconds * source.sampling_rate))
+    padded = torch.nn.functional.pad(waveform, (0, target - waveform.shape[-1]))
+    pcm = (padded * 2**31).round().clamp(-(2**31), 2**31 - 1).to(torch.int64)
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(pcm.shape[0])
+        wav_file.setsampwidth(4)
+        wav_file.setframerate(int(source.sampling_rate))
+        wav_file.writeframes(pcm.T.contiguous().numpy().astype("<i4").tobytes())
 
 
 def _load_source_audio(path: str, device: torch.device) -> AudioOrNone:
@@ -195,10 +272,10 @@ def encode_result(
             frame_rate=frame_rate,
             device=device,
         )
-        # round(), not int(): avoids truncating e.g. 23.976 -> 23.
+        # Not rounded: a 29.97 clip at 30 fps plays 0.1% fast and drifts from the source audio.
         encode_segments_output(
             segments,
-            fps=round(frame_rate),
+            fps=frame_rate,
             output_path=output_path,
             video_chunks_number_value=None if streamed else video_chunks_number(result.num_frames, result.tiling_config),
         )

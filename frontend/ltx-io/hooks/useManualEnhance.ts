@@ -5,6 +5,7 @@ import { CUSTOM_LORA_HOME_FEATURE } from "@/lib/custom-lora";
 import { isEnhanceBlockedByMissingGeminiKey } from "@/lib/enhance-gemini-key";
 import type { HomeFeatureId } from "@/lib/home-features";
 import {
+  isIcLoraMsrRecipeId,
   icLoraCatalogId,
   isIcLoraRecipeId,
   isIcLoraSheetRecipeId,
@@ -159,10 +160,12 @@ export function useManualEnhance({
     hasLocalTextEncoder,
     enhanceProvider,
     canToggleEnhanceProvider,
-    showManualEnhance,
+    showManualEnhance: providerShowsManualEnhance,
     setEnhanceProvider,
     status,
   } = useEnhanceProviderChoice();
+  // A rewrite would break the numbered references of the descriptions and the script.
+  const showManualEnhance = providerShowsManualEnhance && !isIcLoraMsrRecipeId(featureId);
 
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhanceError, setEnhanceError] = useState<string | null>(null);

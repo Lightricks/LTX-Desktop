@@ -14,7 +14,8 @@ KeyframeStill = tuple[str, int, float]
 # rewrite must match what it shows. "scene": the video is context for Extend/Retake, so the
 # typed prompt leads and the frames only describe the setting. "panels": the images are the
 # panels of an image-list IC-LoRA (Ingredients), not stills of a video.
-VideoRole = Literal["driving", "scene", "panels"]
+# "references" is a set of reference images to describe, one by one, for a Multiple Subject Reference run.
+VideoRole = Literal["driving", "scene", "panels", "references"]
 
 
 @dataclass(frozen=True)

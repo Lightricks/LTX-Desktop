@@ -2723,7 +2723,9 @@
         "stage_2_ic_lora": true,
         "resolution_factor": 1.0,
         "audio_mode": "source",
-        "lora_strength": 1
+        "lora_strength": 1,
+        "sampler": "euler_ancestral",
+        "condition_on_source_audio": true
       }
     },
     {
@@ -3083,6 +3085,80 @@
         }
       },
       "default_negative_prompt": "blurry, soft, plastic, smeared detail, oversharpened halos, warped faces"
+    },
+    {
+      "id": "multi-subject-reference",
+      "name": "Multiple Subject Reference",
+      "description": "Cast up to four people or objects from images, with an optional scene and voices, in one clip.",
+      "tags": [
+        "reference"
+      ],
+      "download": {
+        "repo_id": "LiconStudio/LTX-2.5-Multiple-Subject-Reference",
+        "variants": [
+          {
+            "id": "ltx-2.5__multi-subject-reference",
+            "label": "V2",
+            "filename": "LTX-2.5-Licon-MSR-V2.safetensors",
+            "size_bytes": 2215094328,
+            "base_model": "LTX-2.5",
+            "repo_id": "LiconStudio/LTX-2.5-Multiple-Subject-Reference"
+          }
+        ]
+      },
+      "requires_hf_login": false,
+      "author": {
+        "name": "Licon Studio",
+        "url": "https://huggingface.co/LiconStudio",
+        "affiliation": "community"
+      },
+      "license": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/LiconStudio/LTX-2.5-Multiple-Subject-Reference"
+      },
+      "base_model": "LTX-2.5",
+      "supported_models": [
+        "LTX-2.5"
+      ],
+      "input": {
+        "kind": "video"
+      },
+      "preprocessing": [],
+      "instructions": [
+        {
+          "kind": "summary",
+          "title": "What it does",
+          "body": "Put up to four subjects from your images into one generated clip. A scene image sets the place. Any two subjects can also have a voice clip."
+        },
+        {
+          "kind": "input",
+          "title": "Input",
+          "body": "One to four subject images, and an optional scene image. Up to two subjects can each have a voice clip of up to 5 seconds. A voice clip needs its subject image."
+        },
+        {
+          "kind": "prompting",
+          "title": "Prompt",
+          "body": [
+            "Descriptions: name each reference on its own line, for example \"Image 1: a woman in a red coat\" and \"Audio 1: her voice\".",
+            "Script: describe the action in time order. Use | to split the script into parts. Each part covers an equal share of the clip unless it starts with a length such as [3s]."
+          ]
+        },
+        {
+          "kind": "tips",
+          "title": "Tips",
+          "body": [
+            "LoRA strength 1.0",
+            "Use clean images with one subject each. A plain background works best."
+          ]
+        }
+      ],
+      "enhancement_examples": [],
+      "default_settings": {
+        "skip_stage_2": false,
+        "stage_2_ic_lora": true,
+        "audio_mode": "generated",
+        "lora_strength": 1
+      }
     }
   ]
 }

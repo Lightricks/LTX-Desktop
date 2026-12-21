@@ -1,6 +1,6 @@
 """Monkey-patch: wait for queued GPU compute before each MPS weight transfer.
 
-ltx-core 1.6.0 streams transformer weights through ``MpsTransport.transfer``
+ltx-core 1.6.0 through 1.6.3 stream transformer weights through ``MpsTransport.transfer``
 (``ltx_core/loader/streaming_transport.py``). A read-ahead worker stages the next units while the
 consumer thread computes. Each transfer is ordered after earlier compute only through
 ``torch.mps.Event`` markers on MPS's single queue. ltx-core 1.5.0 had no read-ahead and no

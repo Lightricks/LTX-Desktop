@@ -7,6 +7,7 @@ import logging
 import re
 import struct
 import time
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,13 +17,14 @@ import psutil
 import torch
 from numpy.typing import NDArray
 
-from inference.types import ImageConditioningInput
+from inference.types import IcLoraSampler, ImageConditioningInput
 from inference.ic_lora_tiling import IcLoraTiling, ic_lora_carry_frames
 from inference.fast_video_pipeline.nag_config import NagConfig
 from inference.run_peak import fold_and_reset_cuda_peak
 from inference.ic_lora_pipeline.ic_lora_inference import (
     InferenceResult,
     PipelineKwargs,
+    conditioning_audio,
     encode_result,
     inference_result_from_output,
     plan_chunks,
@@ -40,6 +42,7 @@ from inference.common import PipelineTilingType, TilingConfigType
 
 if TYPE_CHECKING:
     from ltx_pipelines.chunks import ChunkConfig
+    from ltx_pipelines.utils.media_io import AudioInput
     from ltx_pipelines.utils.types import OffloadMode
 
 logger = logging.getLogger(__name__)
@@ -262,9 +265,13 @@ class LTXIcLoraPipeline:
         conditioning_attention_mask: torch.Tensor | None,
         chunk_config: ChunkConfig | None = None,
         nag: NagConfig | None = None,
+        sampler: IcLoraSampler = "euler",
+        audio: AudioInput | None = None,
     ) -> InferenceResult:
         """Run the pipeline. A chunked job streams: ``__call__`` would collect every
         decoded window on the GPU first."""
+        from ltx_pipelines.chunks import OutOfClipGuideRepeat
+
         kwargs = PipelineKwargs(
             prompt=prompt,
             seed=seed,
@@ -277,7 +284,13 @@ class LTXIcLoraPipeline:
             tiling_config=tiling_config,
             skip_stage_2=skip_stage_2,
             conditioning_attention_mask=conditioning_attention_mask,
+            # Every window sees the Layout To Render look still at frame -1, not only the first.
+            out_of_clip_guides=OutOfClipGuideRepeat.PER_CHUNK,
             nag=nag,
+            sampler=sampler,
+            audio=audio,
+            # Upstream freezes stages 2+ when False, so generated audio must keep refining.
+            refine_audio=audio is None,
         )
         if chunk_config is None:
             result = self.pipeline(**kwargs)
@@ -328,11 +341,14 @@ class LTXIcLoraPipeline:
         conditioning_mask_path: str | None = None,
         chunk_pixel_frames: int | None = None,
         nag: NagConfig | None = None,
+        sampler: IcLoraSampler = "euler",
+        condition_on_source_audio: bool = False,
     ) -> None:
         if use_lora_in_stage_2:
             logger.warning("[ic-lora] use_lora_in_stage_2 is deprecated and ignored (LTXP-514)")
-        # A still at a negative frame index is an IC-LoRA reference token. A stage
-        # without the IC-LoRA has no place for it, so fail before any GPU work.
+        # A still at a negative frame index is an IC-LoRA reference token. Upstream would
+        # also feed it to a stage without the IC-LoRA as a plain guide before frame 0, which
+        # the LoRA was not trained for, so fail before any GPU work.
         if any(img.frame_idx < 0 for img in images) and not skip_stage_2 and not self._stage_2_ic_lora:
             raise ValueError("A reference still at a negative frame index needs the IC-LoRA on stage 2")
         if self._tiling is not None:
@@ -380,80 +396,94 @@ class LTXIcLoraPipeline:
                 chunk_config.chunk_pixel_frames,
                 chunk_config.next_video_carry_frames,
             )
-        cuda = torch.cuda.is_available() and self._device.type == "cuda"
-        base_gb = 0.0
-        if cuda:
-            fold_and_reset_cuda_peak(self._device)
-            base_gb = torch.cuda.memory_allocated(self._device) / 1e9
-            free_gb = torch.cuda.mem_get_info(self._device)[0] / 1e9
-            if free_gb < 3.0:
-                logger.warning(
-                    "[ic-lora] only %.1f GB VRAM free at inference start — likely to crawl or OOM; "
-                    "reduce frames (shorter clip / lower FPS) or RES FACTOR.",
-                    free_gb,
+        # A padded source track lives in a temp file until the run, retry included, is done.
+        with ExitStack() as scope:
+            # A recipe that opts in (catalog ``condition_on_source_audio``) freezes source audio
+            # that covers the clip on every stage, so the video follows it. Otherwise it is muxed.
+            audio = (
+                scope.enter_context(
+                    conditioning_audio(source_audio_path, num_frames=num_frames, frame_rate=frame_rate)
                 )
-        def _attempt(tiling_config: PipelineTilingType) -> None:
-            from inference.progress import distilled_total_steps, track_denoising
+                if condition_on_source_audio and source_audio_path is not None and not mute_audio
+                else None
+            )
+            cuda = torch.cuda.is_available() and self._device.type == "cuda"
+            base_gb = 0.0
+            if cuda:
+                fold_and_reset_cuda_peak(self._device)
+                base_gb = torch.cuda.memory_allocated(self._device) / 1e9
+                free_gb = torch.cuda.mem_get_info(self._device)[0] / 1e9
+                if free_gb < 3.0:
+                    logger.warning(
+                        "[ic-lora] only %.1f GB VRAM free at inference start — likely to crawl or OOM; "
+                        "reduce frames (shorter clip / lower FPS) or RES FACTOR.",
+                        free_gb,
+                    )
+            def _attempt(tiling_config: PipelineTilingType) -> None:
+                from inference.progress import distilled_total_steps, track_denoising
 
+                try:
+                    with track_denoising(distilled_total_steps(stage_2=not skip_stage_2) * chunk_count):
+                        result = self._run_inference(
+                            prompt=prompt,
+                            seed=seed,
+                            height=height,
+                            width=width,
+                            num_frames=num_frames,
+                            frame_rate=frame_rate,
+                            images=images,
+                            video_conditioning=video_conditioning,
+                            tiling_config=tiling_config,
+                            skip_stage_2=skip_stage_2,
+                            conditioning_attention_mask=conditioning_attention_mask,
+                            chunk_config=chunk_config,
+                            nag=nag,
+                            sampler=sampler,
+                            audio=audio,
+                        )
+                        encode_result(
+                            result,
+                            output_path=output_path,
+                            num_frames=num_frames,
+                            frame_rate=frame_rate,
+                            mute_audio=mute_audio,
+                            # Conditioned chunks already carry the source waveform.
+                            source_audio_path=None if audio is not None else source_audio_path,
+                            streamed=chunk_config is not None,
+                            device=self._device,
+                        )
+                except torch.cuda.OutOfMemoryError:
+                    logger.error(
+                        "[ic-lora] CUDA OOM at stage-1 %dx%d x %d frames — lower RES FACTOR or trim the clip.",
+                        width // 2, height // 2, num_frames,
+                    )
+                    raise
+
+            started = time.monotonic()
             try:
-                with track_denoising(distilled_total_steps(stage_2=not skip_stage_2) * chunk_count):
-                    result = self._run_inference(
-                        prompt=prompt,
-                        seed=seed,
+                _attempt(
+                    self._decode_tiling(
+                        skip_stage_2=skip_stage_2,
                         height=height,
                         width=width,
                         num_frames=num_frames,
-                        frame_rate=frame_rate,
-                        images=images,
-                        video_conditioning=video_conditioning,
-                        tiling_config=tiling_config,
-                        skip_stage_2=skip_stage_2,
-                        conditioning_attention_mask=conditioning_attention_mask,
                         chunk_config=chunk_config,
-                        nag=nag,
                     )
-                    encode_result(
-                        result,
-                        output_path=output_path,
-                        num_frames=num_frames,
-                        frame_rate=frame_rate,
-                        mute_audio=mute_audio,
-                        source_audio_path=source_audio_path,
-                        streamed=chunk_config is not None,
-                        device=self._device,
-                    )
-            except torch.cuda.OutOfMemoryError:
-                logger.error(
-                    "[ic-lora] CUDA OOM at stage-1 %dx%d x %d frames — lower RES FACTOR or trim the clip.",
-                    width // 2, height // 2, num_frames,
                 )
-                raise
-
-        started = time.monotonic()
-        try:
-            _attempt(
-                self._decode_tiling(
-                    skip_stage_2=skip_stage_2,
-                    height=height,
-                    width=width,
-                    num_frames=num_frames,
-                    chunk_config=chunk_config,
+            except ValueError as exc:
+                if (
+                    self._device.type != "cuda"
+                    or not torch.cuda.is_available()
+                    or not is_decode_tile_shortage(exc)
+                ):
+                    raise
+                logger.warning(
+                    "[ic-lora] decode tiling refused on the momentary budget — "
+                    "retrying once against the stable decode-phase budget: %s",
+                    exc,
                 )
-            )
-        except ValueError as exc:
-            if (
-                self._device.type != "cuda"
-                or not torch.cuda.is_available()
-                or not is_decode_tile_shortage(exc)
-            ):
-                raise
-            logger.warning(
-                "[ic-lora] decode tiling refused on the momentary budget — "
-                "retrying once against the stable decode-phase budget: %s",
-                exc,
-            )
-            decode_height, decode_width = (height // 2, width // 2) if skip_stage_2 else (height, width)
-            _attempt(self._stable_decode_tiling(chunk_config, decode_height, decode_width, num_frames))
+                decode_height, decode_width = (height // 2, width // 2) if skip_stage_2 else (height, width)
+                _attempt(self._stable_decode_tiling(chunk_config, decode_height, decode_width, num_frames))
         # The tile and the window count tell a tiled run from a plain one, so run times can be
         # compared. This line has no CUDA condition, so a Mac run is measured too.
         tile = "none"

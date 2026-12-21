@@ -42,7 +42,7 @@ from services.generation_queue.sessions import JobSession, SlotCancelSession
 from services.generation_queue.types import ExecutionOutcome, OutputAllocation
 from inference.interrupt import is_cancel_exception
 from services.gpu_info.gpu_info import GpuInfo
-from inference.patches import diffusion_stage_cache
+from inference import transformer_residency
 from inference.patches.pinned_pool_fix import is_cuda_oom_error
 from services.storage_info.storage_info import DriveType
 
@@ -412,7 +412,7 @@ class QueueRunner:
                     )
                 )
                 partial_paths.append(dest_path)
-            # Release dead pools (cached transformer + allocator reserved)
+            # Release dead pools (resident transformer + allocator reserved)
             # before the execute-time budget samples free: start_generation
             # evicts after the sample, so sampling first charges the job
             # for D it never sees. Warm live weights W still count against the
@@ -423,7 +423,7 @@ class QueueRunner:
             # trying to save.
             try:
                 if self._lane.uses_gpu:
-                    diffusion_stage_cache.evict()
+                    transformer_residency.evict()
             except Exception:
                 logger.warning(
                     "Generation %s reclaim before execute failed; continuing",

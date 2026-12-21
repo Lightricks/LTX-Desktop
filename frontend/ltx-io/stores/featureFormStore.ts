@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { CustomLoraNavId } from "@/lib/custom-lora";
 import type { HomeFeatureId } from "@/lib/home-features";
 import type {
+  IcLoraMsrRecipeId,
   IcLoraSheetRecipeId,
   IcLoraTrackRecipeId,
   IcLoraVideoRecipeId,
@@ -20,6 +21,7 @@ import type { LoraRecipeSchema } from "../screens/Feature/definitions/loraRecipe
 import type { IcLoraRecipeSchema } from "../screens/Feature/definitions/icLoraRecipe";
 import type { IcLoraSheetSchema } from "../screens/Feature/definitions/icLoraSheet";
 import type { IcLoraTrackSchema } from "../screens/Feature/definitions/icLoraTrack";
+import type { IcLoraMsrSchema } from "../screens/Feature/definitions/icLoraMsr";
 import type { ExtendSchema } from "../screens/Feature/definitions/extend";
 import type { RetakeSchema } from "../screens/Feature/definitions/retake";
 import type { TextToVideoSchema } from "../screens/Feature/definitions/textToVideo";
@@ -49,7 +51,9 @@ export type FeatureSchemaMap = {
                       ? IcLoraSheetSchema
                       : K extends IcLoraTrackRecipeId
                         ? IcLoraTrackSchema
-                        : never;
+                        : K extends IcLoraMsrRecipeId
+                          ? IcLoraMsrSchema
+                          : never;
 };
 
 /** Each saved custom LoRA gets its own form slot (`custom-lora:<id>`). */

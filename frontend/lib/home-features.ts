@@ -35,6 +35,11 @@ export type HomeFeatureListing = {
   readonly baseModel?: string;
   /** Model card. Shown as the details “Hugging Face” button when set. */
   readonly huggingfaceUrl?: string;
+  /** Who made the feature. A listing without it is credited to the LTX Team. */
+  readonly credit?: {
+    readonly name: string;
+    readonly affiliation: "ltx" | "community";
+  };
 };
 
 /**

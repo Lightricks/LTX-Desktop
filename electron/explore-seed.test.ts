@@ -112,6 +112,16 @@ const SEED_CASES: readonly {
     suffix: new RegExp(`keyframes-${season}\\.jpg$`),
     header: { offset: 0, bytes: JPEG_HEADER },
   })),
+  ...(["hedgehog", "owl", "cup", "cafe"] as const).map((name) => ({
+    kind: `msr-${name}-image` as const,
+    suffix: new RegExp(`msr-${name}\\.jpg$`),
+    header: { offset: 0, bytes: JPEG_HEADER },
+  })),
+  {
+    kind: "msr-owl-voice",
+    suffix: /msr-owl-voice\.mp3$/,
+    header: { offset: 0, bytes: [...Buffer.from("ID3")] },
+  },
 ];
 
 describe("packaged seed IPC", () => {

@@ -24,9 +24,33 @@
 }
 
 .actions {
+  justify-content: center;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-sm);
+}
+
+.overlayActions {
+  position: absolute;
+  top: var(--spacing-md);
+  right: var(--spacing-md);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  opacity: 0;
+  transition: opacity 150ms ease;
+
+  // A touch screen has no hover, so the actions stay visible there.
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+.overlayHost:hover .overlayActions,
+.overlayActions:focus-within {
+  opacity: 1;
 }
 
 .overlay {

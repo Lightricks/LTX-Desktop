@@ -4,10 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   ANALYTICS_EVENT_NAMES,
   GENERATION_DETAIL_KEYS,
-  type AnalyticsEventName,
+  type GenerationAnalyticsEventName,
 } from './analytics-payload.ts'
-
-export type GenerationAnalyticsEventName = Exclude<AnalyticsEventName, 'launched'>
 
 const GENERATION_EVENTS = new Set<GenerationAnalyticsEventName>(
   ANALYTICS_EVENT_NAMES.filter(

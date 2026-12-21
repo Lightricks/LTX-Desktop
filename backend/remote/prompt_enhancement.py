@@ -10,9 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from _routes._errors import HTTPError
 from api_types import (
+    OfferingId,
     IC_LORA_SHEET_MAX_IMAGES,
     LOCAL_MULTI_KEYFRAME_MAX_COUNT,
+    DescribeMsrReferencesRequest,
+    DescribeMsrReferencesResponse,
+    EnhanceMsrScriptRequest,
+    EnhanceMsrScriptResponse,
     EnhancePromptRequest,
+    ImagePreset,
     KeyframeRef,
     EnhancePromptResponse,
     LTXVideoGenAspectRatio,
@@ -22,7 +28,10 @@ from api_types import (
 )
 from app_handler import AppHandler
 from inference.nag_limits import NEGATIVE_PROMPT_MAX_LENGTH
-from services.prompt_enhancement.resolve_enhance_assets import resolve_enhance_media_assets
+from services.prompt_enhancement.resolve_enhance_assets import (
+    resolve_enhance_media_assets,
+    resolve_msr_references,
+)
 from state import get_state_service
 
 router = APIRouter(prefix="/api", tags=["prompt-enhancement"])
@@ -54,6 +63,7 @@ class RemoteEnhancePromptRequest(BaseModel):
     replacedWindow: ReplacedWindow | None = None
     provider: Literal["local", "api"] | None = None
     mediaType: Literal["video", "image"] = "video"
+    preset: ImagePreset | None = None
 
     @field_validator("imageAssetId", "lastImageAssetId", "videoAssetId", mode="before")
     @classmethod
@@ -95,9 +105,10 @@ class RemoteEnhancePromptRequest(BaseModel):
 
 @router.get("/prompt-enhancer", response_model=PromptEnhancerStatusResponse)
 def route_remote_prompt_enhancer(
+    model: OfferingId | None = None,
     handler: AppHandler = Depends(get_state_service),
 ) -> PromptEnhancerStatusResponse:
-    return handler.prompt_enhancement.status(prefer_gemini=True)
+    return handler.prompt_enhancement.status(prefer_gemini=True, model=model)
 
 
 def _looks_like_filesystem_path(detail: str) -> bool:
@@ -145,6 +156,7 @@ def route_remote_enhance_prompt(
             replacedWindow=req.replacedWindow,
             provider=provider,
             mediaType=req.mediaType,
+            preset=req.preset,
         )
     except ValidationError as exc:
         # The Remote model does not repeat the selection rules. A bad mix is the client's error.
@@ -154,5 +166,30 @@ def route_remote_enhance_prompt(
         return handler.prompt_enhancement.enhance(
             resolve_enhance_media_assets(handler.assets, desktop_req)
         )
+    except HTTPError as exc:
+        raise _sanitize_enhance_http_error(exc) from exc
+
+
+@router.post("/msr/describe-references", response_model=DescribeMsrReferencesResponse)
+def route_remote_describe_msr_references(
+    req: DescribeMsrReferencesRequest,
+    handler: AppHandler = Depends(get_state_service),
+) -> DescribeMsrReferencesResponse:
+    """Fill the Multiple Subject Reference Descriptions from its images. Asset ids only."""
+    try:
+        references = resolve_msr_references(handler.assets, req.subjectAssetIds, req.sceneAssetId)
+        return handler.prompt_enhancement.describe_msr_references(req, references)
+    except HTTPError as exc:
+        raise _sanitize_enhance_http_error(exc) from exc
+
+
+@router.post("/msr/enhance-script", response_model=EnhanceMsrScriptResponse)
+def route_remote_enhance_msr_script(
+    req: EnhanceMsrScriptRequest,
+    handler: AppHandler = Depends(get_state_service),
+) -> EnhanceMsrScriptResponse:
+    """Rewrite the script of a Multiple Subject Reference run."""
+    try:
+        return handler.prompt_enhancement.enhance_msr_script(req)
     except HTTPError as exc:
         raise _sanitize_enhance_http_error(exc) from exc

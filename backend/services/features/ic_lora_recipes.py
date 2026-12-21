@@ -14,12 +14,14 @@ from pathlib import Path
 from typing import Literal, cast, get_args
 
 from api_types import (
+    CreateIcLoraMsrRequest,
     CreateIcLoraRecipeRequest,
     CreateIcLoraSheetRequest,
     CreateIcLoraTrackRequest,
     IcLoraAudioMode,
     IcLoraCatalogItem,
     IcLoraControlType,
+    IcLoraMsrStoredParams,
     IcLoraRecipeParams,
     IcLoraSynthesizedStoredParams,
     IcLoraVideoRecipeStoredParams,
@@ -38,11 +40,12 @@ from services.lora_catalog import LoraCatalogProvider
 
 
 SynthesizedIcLoraKind = Literal["sheet", "track"]
-IcLoraRecipeKind = Literal["video", "sheet", "track"]
+IcLoraRecipeKind = Literal["video", "sheet", "track", "msr"]
 _KIND_INPUT: dict[IcLoraRecipeKind, str] = {
     "video": "a video",
     "sheet": "images",
     "track": "an image and a path",
+    "msr": "subject images",
 }
 
 # The ltx.io wrap. The user types the scene only. The control clip fixes the motion, so the
@@ -65,6 +68,8 @@ class IcLoraRecipe:
     # loads. `_recipe_item` rejects a row and an entry that disagree. "track" is one image and
     # a motion path (Motion Track). Its catalog entry is a plain video recipe: the job draws
     # the control clip from the path, so only this row says where the clip comes from.
+    # "msr" is Multiple Subject Reference: subject images, a scene and voice clips go in as
+    # reference tokens, with no control clip. Its catalog entry is also a plain video entry.
     kind: IcLoraRecipeKind = "video"
     # The model refines a clip that is scaled up to the output canvas (Refine Details).
     # The recipe scales the clip with Lanczos to the canvas, as the model card says, and
@@ -189,6 +194,13 @@ IC_LORA_RECIPES: dict[str, IcLoraRecipe] = {
         skips_prompt_enhancement=True,
     ),
     "video-guide": IcLoraRecipe(recipe_id="video-guide", catalog_id="video-guide"),
+    "multi-subject-reference": IcLoraRecipe(
+        recipe_id="multi-subject-reference",
+        catalog_id="multi-subject-reference",
+        kind="msr",
+        # The descriptions and the script name the references by number, so a rewrite breaks them.
+        skips_prompt_enhancement=True,
+    ),
 }
 
 
@@ -455,3 +467,34 @@ def resolve_synthesized_ic_lora_create(
         hf_authenticated=hf_authenticated,
         image_size=image_size,
     )
+
+
+def is_msr_catalog_id(catalog_id: str) -> bool:
+    """True for a catalog entry that only the MSR path can run."""
+    return any(
+        recipe.kind == "msr" for recipe in IC_LORA_RECIPES.values() if recipe.catalog_id == catalog_id
+    )
+
+
+def resolve_ic_lora_msr_create(
+    recipe_id: str,
+    req: CreateIcLoraMsrRequest,
+    *,
+    catalog: LoraCatalogProvider,
+    models_dir: Path,
+    hf_authenticated: bool,
+) -> tuple[IcLoraRecipe, IcLoraCatalogItem, IcLoraMsrStoredParams]:
+    """Validate an MSR create. The run makes a clip of the stored duration at the stored rate."""
+    recipe, item = _recipe_item(recipe_id, catalog, kind="msr")
+    audio_mode, loras = _resolve_checkpoint(
+        item, req.params, models_dir=models_dir, hf_authenticated=hf_authenticated
+    )
+    stored = IcLoraMsrStoredParams.model_validate(
+        {
+            **req.params.model_dump(exclude={"scale", "variantId"}),
+            "fps": _catalog_fps(item, req.params.fps),
+            "audioMode": audio_mode,
+            "loras": loras,
+        }
+    )
+    return recipe, item, stored

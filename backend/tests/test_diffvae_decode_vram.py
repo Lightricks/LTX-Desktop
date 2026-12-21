@@ -7,7 +7,6 @@ import torch
 from ltx_core.model.video_vae import DimensionSizeConfig, TileSizeConfig
 from ltx_core.tiling import _validate_overlap
 
-from inference.patches import diffusion_stage_cache as dsc
 from inference.patches import diffvae_decode_vram as patch
 
 
@@ -17,15 +16,6 @@ def _tiles(*, frames: int, height: int, width: int, overlap_t: int = 40, overlap
         height=DimensionSizeConfig(tile_size=height, overlap=overlap_hw if height else 0),
         width=DimensionSizeConfig(tile_size=width, overlap=overlap_hw if width else 0),
     )
-
-
-class _FakeModel:
-    def __init__(self) -> None:
-        self.freed_to: str | None = None
-
-    def to(self, device: str) -> "_FakeModel":
-        self.freed_to = device
-        return self
 
 
 class _FakeDecoder:
@@ -48,36 +38,23 @@ def _card_total(monkeypatch) -> None:
     monkeypatch.setattr(patch, "_device_total_bytes", lambda _device: _CARD_BYTES)
 
 
-@pytest.fixture(autouse=True)
-def _reset_cache_state() -> None:
-    dsc.set_enabled(True)
-    dsc.evict()
-    yield
-    dsc.set_enabled(True)
-    dsc.evict()
-
-
 def test_patch_rebinds_video_decoder_call() -> None:
     from ltx_pipelines.utils.blocks import VideoDecoder
 
     assert VideoDecoder.__call__ is patch._patched_video_decoder_call
 
 
-def test_video_decoder_call_evicts_cached_transformer(monkeypatch) -> None:
-    model = _FakeModel()
-    dsc._cached_model = model
-    dsc._cached_key = ("planted",)
+def test_video_decoder_call_evicts_resident_transformer(monkeypatch) -> None:
+    evictions: list[bool] = []
+    monkeypatch.setattr(patch.transformer_residency, "evict", lambda: evictions.append(True))
     monkeypatch.setattr(patch, "_orig_video_decoder_call", lambda *args, **kwargs: "ok")
 
     assert patch._patched_video_decoder_call(object()) == "ok"
-    assert model.freed_to == "meta"
-    assert dsc._cached_model is None
+    assert evictions == [True]
 
 
-def test_video_decoder_call_cleans_allocator_even_when_cache_empty(monkeypatch) -> None:
+def test_video_decoder_call_cleans_allocator_even_with_nothing_resident(monkeypatch) -> None:
     cleaned: list[bool] = []
-    dsc.set_enabled(False)
-    dsc.evict()
     monkeypatch.setattr(patch, "_orig_video_decoder_call", lambda *args, **kwargs: "ok")
     monkeypatch.setattr(patch, "cleanup_memory", lambda: cleaned.append(True))
 
@@ -374,7 +351,7 @@ def test_conv_vae_keeps_pipeline_tiling(monkeypatch) -> None:
 )
 def test_release_log_names_the_vae_being_decoded(monkeypatch, caplog, is_diffvae: bool, expected: str) -> None:
     monkeypatch.setattr(patch, "is_diffusion_video_vae", lambda _path: is_diffvae)
-    monkeypatch.setattr(patch.diffusion_stage_cache, "evict", lambda: None)
+    monkeypatch.setattr(patch.transformer_residency, "evict", lambda: None)
     monkeypatch.setattr(patch, "cleanup_memory", lambda: None)
     with caplog.at_level("INFO", logger=patch.logger.name):
         patch._release_denoise_weights(_FakeDecoder(torch.device("cpu")))
@@ -382,7 +359,7 @@ def test_release_log_names_the_vae_being_decoded(monkeypatch, caplog, is_diffvae
 
 
 def test_release_log_falls_back_when_decoder_has_no_checkpoint(monkeypatch, caplog) -> None:
-    monkeypatch.setattr(patch.diffusion_stage_cache, "evict", lambda: None)
+    monkeypatch.setattr(patch.transformer_residency, "evict", lambda: None)
     monkeypatch.setattr(patch, "cleanup_memory", lambda: None)
     with caplog.at_level("INFO", logger=patch.logger.name):
         patch._release_denoise_weights(object())

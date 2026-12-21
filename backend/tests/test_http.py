@@ -2392,6 +2392,7 @@ def test_handler_construction_does_not_fail_running_generations(test_state) -> N
         preflight_queued_ic_lora_recipe=lambda **kwargs: None,
         preflight_queued_synthesized_ic_lora=lambda **kwargs: None,
         preflight_ic_lora_tile_sizes=lambda **kwargs: None,  # type: ignore[return-value]
+        preflight_queued_msr=lambda **kwargs: None,
     )
     loaded = store.get_generation(generation.id)
     assert loaded is not None

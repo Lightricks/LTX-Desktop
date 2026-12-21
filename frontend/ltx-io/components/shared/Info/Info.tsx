@@ -25,6 +25,7 @@ export type InfoSize = (typeof INFO_SIZES)[number];
 // hovering any other tooltip in the app.
 export const INFO_DEFAULT_OPEN_DELAY_MS = TOOLTIP_DEFAULT_OPEN_DELAY_MS;
 const DEFAULT_OPEN_DELAY_MS = INFO_DEFAULT_OPEN_DELAY_MS;
+const INTERACTIVE_CLOSE_DELAY_MS = 200;
 
 export function Info({
   label,
@@ -37,6 +38,7 @@ export function Info({
   className,
   size = "sm",
   delay,
+  interactive = false,
 }: {
   label?: string;
   content: ReactNode;
@@ -48,14 +50,21 @@ export function Info({
   className?: string;
   size?: InfoSize;
   delay?: number;
+  /** Keep the tooltip open while the pointer is over it, so long content can be scrolled. */
+  interactive?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const cancelPendingOpen = useCallback(() => {
     if (openTimerRef.current !== null) {
       clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
+    }
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
   }, []);
 
@@ -71,8 +80,20 @@ export function Info({
 
   const hideTooltip = useCallback(() => {
     cancelPendingOpen();
-    setIsOpen(false);
-  }, [cancelPendingOpen]);
+    if (!interactive) {
+      setIsOpen(false);
+      return;
+    }
+    // A short grace period lets the pointer cross the gap from the icon to the tooltip.
+    closeTimerRef.current = setTimeout(() => setIsOpen(false), INTERACTIVE_CLOSE_DELAY_MS);
+  }, [cancelPendingOpen, interactive]);
+
+  const keepOpen = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => cancelPendingOpen, [cancelPendingOpen]);
 
@@ -90,7 +111,15 @@ export function Info({
         </Text>
       )}
       <Tooltip
-        content={content}
+        content={
+          interactive ? (
+            <div onMouseEnter={keepOpen} onMouseLeave={hideTooltip}>
+              {content}
+            </div>
+          ) : (
+            content
+          )
+        }
         side={side}
         align={align}
         sideOffset={sideOffset}
@@ -98,7 +127,9 @@ export function Info({
         maxWidth={maxWidth}
         className={className}
         open={isOpen}
-        onOpenChange={setIsOpen}
+        onOpenChange={
+          interactive ? (next) => (next ? setIsOpen(true) : hideTooltip()) : setIsOpen
+        }
       >
         <span className={styles.iconWrapper}>
           <InfoLineIcon className={clsx(styles.icon, styles[size])} />

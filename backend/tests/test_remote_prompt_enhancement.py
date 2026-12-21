@@ -401,3 +401,122 @@ def test_remote_image_enhance_refuses_an_input_image_so_edit_stays_unreachable(t
         )
 
     assert r.status_code == 422
+
+
+# --- Multiple Subject Reference helpers on the phone ---
+
+_MSR_SCRIPT = 'Wide beach. | Close-up of the fox, saying "Bring it on!" | They clash.'
+
+
+def test_msr_routes_require_auth(test_state) -> None:
+    app = create_remote_app(handler=test_state, remote_token="pair-token")
+    with TestClient(app) as client:
+        assert client.post("/api/msr/enhance-script", json={"script": _MSR_SCRIPT}).status_code == 401
+        assert (
+            client.post("/api/msr/describe-references", json={"subjectAssetIds": ["x"]}).status_code
+            == 401
+        )
+
+
+def test_remote_can_enhance_a_msr_script(test_state) -> None:
+    # Bug caught: the phone got "Not found", because the Desktop-only MSR routes were never mounted.
+    test_state.state.app_settings.gemini_api_key = "gemini-key"
+    reply = "1. wide shot 2. close-up of Image 2 3. medium two-shot of Image 1 and Image 2"
+    test_state.http.queue("post", _gemini_ok(reply))
+    app = create_remote_app(handler=test_state, remote_token="pair-token")
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/msr/enhance-script",
+            headers=AUTH,
+            json={"script": _MSR_SCRIPT, "provider": "api"},
+        )
+    assert r.status_code == 200, r.text
+    assert r.json()["script"] == (
+        "The camera axis stays fixed, wide shot, wide beach | "
+        'The camera cuts to a close-up of the fox, saying "Bring it on!" | '
+        "The camera cuts to a medium two-shot of Image 1 and Image 2, they clash"
+    )
+
+
+def test_remote_can_fill_msr_descriptions_from_uploaded_images(test_state, tmp_path: Path) -> None:
+    # Bug caught: Fill asked once per image; on Gemini each image cost a request.
+    test_state.state.app_settings.gemini_api_key = "gemini-key"
+    test_state.http.queue(
+        "post", _gemini_ok("Image 1: tall man, grey coat\nImage 2: beach at dusk\nStyle: photorealistic")
+    )
+    app = create_remote_app(handler=test_state, remote_token="pair-token")
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/assets/upload",
+            headers=AUTH,
+            files={"file": ("a.png", _png_bytes(tmp_path), "image/png")},
+        )
+        asset_id = uploaded.json()["id"]
+        r = client.post(
+            "/api/msr/describe-references",
+            headers=AUTH,
+            json={"subjectAssetIds": [asset_id], "sceneAssetId": asset_id, "provider": "api"},
+        )
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "subjects": ["tall man, grey coat"],
+        "scene": "beach at dusk",
+        "style": "photorealistic cinematic style",
+        "roles": [None],
+    }
+    assert len([call for call in test_state.http.calls if call.method == "post"]) == 1
+
+
+def test_remote_image_enhance_accepts_the_create_with_ai_preset(test_state) -> None:
+    # Bug caught: the remote body forbids unknown fields, so Create with AI Enhance failed on the phone.
+    test_state.state.app_settings.gemini_api_key = "gemini-key"
+    test_state.http.queue("post", _gemini_ok("a character sheet"))
+    app = create_remote_app(handler=test_state, remote_token="pair-token")
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/enhance-prompt",
+            headers=AUTH,
+            json={"prompt": "a fox", "provider": "api", "mediaType": "image", "preset": "msr-character"},
+        )
+    assert r.status_code == 200, r.text
+
+
+def _preset_made_image(test_state, preset: str, prompt: str) -> str:
+    """An image asset made by Create with AI with ``preset``, as the queue records it."""
+    store = test_state._store  # pyright: ignore[reportPrivateUsage]
+    generation = store.insert_generation("text-to-image", {"params": {"prompt": prompt, "preset": preset}, "inputs": {}})
+    claimed = store.claim_next_queued()
+    assert claimed is not None and claimed.id == generation.id
+    asset_id, dest = store.allocate_output_path("image", "image/png")
+    Image.new("RGB", (32, 24), color=(200, 180, 20)).save(dest)
+    from services.records import OutputSpec
+
+    done = store.mark_succeeded(
+        generation.id,
+        [OutputSpec(asset_id=asset_id, dest_path=dest, ordinal=0, mime_type="image/png", name="coat.png")],
+        attempt_count=claimed.attempt_count,
+    )
+    return done.outputs[0].id
+
+
+def test_remote_describe_keeps_the_preset_role_like_desktop(
+    test_state, client, fake_services, create_fake_model_files
+) -> None:
+    # Bug caught: Remote Describe dropped the image origins, so a Create with AI outfit defaulted
+    # to a Character on the phone and to an Object on Desktop.
+    create_fake_model_files(include_prompt_enhancer=True)
+    coat = _preset_made_image(test_state, "msr-clothing", "a bright yellow raincoat with rubber boots")
+    pipeline = fake_services.prompt_enhancer_pipeline
+    pipeline.enhanced_prompt = "Image 1: long yellow raincoat, rubber boots"
+    body = {"subjectAssetIds": [coat], "provider": "local"}
+
+    desktop = client.post("/api/msr/describe-references", json=body)
+    app = create_remote_app(handler=test_state, remote_token="pair-token")
+    with TestClient(app) as phone:
+        remote = phone.post("/api/msr/describe-references", json=body, headers=AUTH)
+
+    assert desktop.status_code == 200 and remote.status_code == 200, (desktop.text, remote.text)
+    assert remote.json() == desktop.json()
+    assert remote.json()["roles"] == ["object"]
+    desktop_prompt, remote_prompt = (call["prompt"] for call in pipeline.enhance_video_frames_calls)
+    assert remote_prompt == desktop_prompt and "garments only" in remote_prompt

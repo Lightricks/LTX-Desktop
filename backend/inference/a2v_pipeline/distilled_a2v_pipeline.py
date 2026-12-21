@@ -279,11 +279,11 @@ class DistilledA2VPipeline:
         num_frames = run.num_frames
 
         def make_video_conditionings(chunk: Chunk) -> list[ConditioningItem]:
-            if chunk.video is None or not images_for_chunk(chunk, run.images):
+            if chunk.video is None or not images_for_chunk(chunk, run.images, num_frames):
                 return []
             return self.image_conditioner(
                 lambda enc: image_conditionings_for_chunk(
-                    chunk, images=run.images, video_encoder=enc
+                    chunk, images=run.images, num_frames=num_frames, video_encoder=enc
                 )
             )
 

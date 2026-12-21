@@ -29,7 +29,7 @@ from runtime_config.eta import (
 from inference.interrupt import GenerationCancelledError
 import inference.interrupt as interrupt
 from services.generation_queue.control import GenerationSlotWaitAborted
-from inference.patches import diffusion_stage_cache
+from inference import transformer_residency
 from services.patches import mps_conv3d_as_conv2d
 from state.app_settings import resolved_use_conv_vae
 from state.app_state_types import (
@@ -117,6 +117,19 @@ class GenerationHandler(StateHandlerBase):
         self.state.generation_starting_since = None if persistent else time.monotonic()
         return True
 
+    def _release_resident_transformer(self) -> None:
+        """Free a transformer that a stopped job left resident, before the slot opens.
+
+        With ``active_weights`` the stage never frees its weights; the decode does. A job that is
+        cancelled or fails before its decode keeps ~18 GiB in VRAM until something evicts, and the
+        next job's budget would sample them. Runs on the worker thread after the job unwound.
+        """
+        try:
+            if transformer_residency.holds_weights():
+                transformer_residency.evict()
+        except Exception:
+            logger.warning("Releasing a resident transformer after the job failed; continuing", exc_info=True)
+
     @with_state_lock
     def release_generation_start_reservation(self) -> None:
         self.state.generation_in_flight = False
@@ -152,6 +165,7 @@ class GenerationHandler(StateHandlerBase):
             yield
         finally:
             if reserved:
+                self._release_resident_transformer()
                 self.release_generation_start_reservation()
 
     @contextmanager
@@ -178,7 +192,7 @@ class GenerationHandler(StateHandlerBase):
         waiting for it (assistant), and the local lane has no running or queued job. The last
         check keeps an outside job from taking the GPU between two local jobs and evicting the
         warm pipeline of the next one. The reservation does not expire while held. A granted
-        lease starts with the diffusion stage cache evicted.
+        lease starts with the resident transformer evicted.
         """
         # The idle check reads SQLite, so it runs before the state lock is taken. The lock is
         # shared by every handler, and a slow read must not stall them (busy_timeout is 5 s).
@@ -191,9 +205,9 @@ class GenerationHandler(StateHandlerBase):
                 )
         try:
             if leased:
-                # A local job cancelled before decode can leave its transformer cached. The
-                # borrower loads its own model next, so free the cache first. The slot is held.
-                diffusion_stage_cache.evict()
+                # A local job cancelled before decode can leave its transformer resident. The
+                # borrower loads its own model next, so free it first. The slot is held.
+                transformer_residency.evict()
             yield leased
         finally:
             if leased:
@@ -216,6 +230,7 @@ class GenerationHandler(StateHandlerBase):
         try:
             yield
         finally:
+            self._release_resident_transformer()
             self.release_generation_start_reservation()
 
     @with_state_lock
@@ -225,7 +240,9 @@ class GenerationHandler(StateHandlerBase):
         *,
         estimated: WallTimeEstimate | None = None,
         ran: JobEnvelope | None = None,
+        resident_transformer: bool = False,
     ) -> None:
+        """``resident_transformer`` turns residency on for this job even with the setting off."""
         if self.is_generation_running():
             raise RuntimeError("Generation already in progress")
         if self.state.gpu_slot is None:
@@ -242,18 +259,41 @@ class GenerationHandler(StateHandlerBase):
         starting_since = self.state.generation_starting_since
         self.state.generation_starting_since = None
 
-        # EXPERIMENTAL: push the live Settings toggle, then drop any transformer
-        # cached from the previous generation before this one starts -- otherwise
-        # it stays resident while this generation's own text encoder/VAE/etc.
-        # build, double-booking VRAM. See that module's GENERATION-SCOPED
+        # EXPERIMENTAL: push the live Settings toggle, then rebind the active pipeline's
+        # stages for this generation. bind() first frees the transformer the previous
+        # generation kept -- otherwise it stays resident while this generation's own text
+        # encoder/VAE/etc. build, double-booking VRAM. See that module's GENERATION-SCOPED
         # docstring section for the RTX 5090 repro (~42GB reported on a 32GB card).
-        diffusion_stage_cache.set_enabled(self.state.app_settings.diffusion_stage_cache_enabled)
+        # An explicit DIFFUSION_STAGE_CACHE_ENABLED=0 is a global kill switch: it overrides both
+        # the Settings toggle and the job's own request.
+        killed = transformer_residency.env_kill_switch()
+        setting_wanted = self.state.app_settings.diffusion_stage_cache_enabled
+        setting_on = setting_wanted and not killed
+        job_request = resident_transformer and not killed
+        refused = [
+            reason
+            for reason, wanted in (("Settings toggle", setting_wanted), ("job request", resident_transformer))
+            if wanted and killed
+        ]
+        if refused:
+            logger.info(
+                "[transformer-residency] %s refused for generation %s (DIFFUSION_STAGE_CACHE_ENABLED=0)",
+                " and ".join(refused),
+                generation_id,
+            )
+        transformer_residency.set_enabled(setting_on or job_request)
+        if setting_on or job_request:
+            logger.info(
+                "[transformer-residency] on for generation %s (%s)",
+                generation_id,
+                "Settings toggle" if setting_on else "requested by the job",
+            )
         # EXPERIMENTAL (Apple Silicon): same live-push pattern. No-op off Darwin. The Settings
         # toggle only shows under Fast decode, so the patch only runs while Fast decode is on.
         app_settings = self.state.app_settings
         conv_vae = resolved_use_conv_vae(app_settings, system=self.config.system)
         mps_conv3d_as_conv2d.set_enabled(app_settings.mps_conv3d_as_conv2d_enabled and conv_vae)
-        diffusion_stage_cache.evict()
+        transformer_residency.bind(self.state.gpu_slot.active_pipeline)
         interrupt.clear()
         from inference.progress import configure_sink
 
@@ -307,8 +347,8 @@ class GenerationHandler(StateHandlerBase):
 
         # EXPERIMENTAL: see start_generation -- an API generation doesn't build a
         # local transformer itself, but evicting here still releases VRAM held by
-        # a previous local generation's cached build.
-        diffusion_stage_cache.evict()
+        # a previous local generation's resident transformer.
+        transformer_residency.evict()
         interrupt.clear()
 
         self.state.active_generation = ApiGeneration(

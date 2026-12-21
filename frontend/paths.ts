@@ -19,6 +19,7 @@ export const paths = {
   refineDetails: '/refine-details',
   motionTrack: '/motion-track',
   videoGuide: '/video-guide',
+  multiSubjectReference: '/multi-subject-reference',
   assets: '/assets',
   dashboard: '/activity-dashboard',
   assistant: '/assistant',

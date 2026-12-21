@@ -310,7 +310,7 @@ def offload_mode_for_prefetch_count(
       machines (the advertised local-gen floor) must use OffloadMode.DISK instead
       (LTX-Desktop#163). On Windows, non-NVMe and unknown drives stay on OffloadMode.CPU
       (SATA takes ~130 s for ~70 GB of reads per generation). On Windows NVMe, ltx-core
-      1.6.0 has no os.preadv and opens an unbuffered handle per 8 MiB chunk, making disk
+      1.6.0 through 1.6.3 has no os.preadv and opens an unbuffered handle per 8 MiB chunk, making disk
       streaming slower than CPU offload on Fast and IC-LoRA once RAM clears
       ``cpu_ram_floor_gb`` (40 GB for Fast, 64 GB for IC-LoRA); below that floor (or when
       ``cpu_ram_floor_gb`` is None, as on Edit where full-resolution stage-1 denoise hides
@@ -350,7 +350,7 @@ def offload_mode_for_prefetch_count(
 
 def encode_segments_output(
     segments: Iterator[PlaybackSegment],
-    fps: int,
+    fps: float,
     output_path: str,
     video_chunks_number_value: int | None,
 ) -> None:

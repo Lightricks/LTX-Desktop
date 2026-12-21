@@ -1,0 +1,21 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.roleGroup {
+  display: flex;
+  gap: var(--spacing-xxs);
+}
+
+/* One line, so it does not take the room of a description box. */
+.styleInput {
+  min-height: 0;
+  resize: none;
+}
+
+/* Read-only while a rewrite fills it. */
+.locked {
+  cursor: progress;
+}

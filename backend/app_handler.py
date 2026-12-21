@@ -90,6 +90,7 @@ from services.features.video import (
     SYNTHESIZED_IC_LORA_EXECUTORS,
     AudioToVideoExecutor,
     CustomLoraExecutor,
+    IcLoraMsrRecipeExecutor,
     IcLoraRecipeExecutor,
     ExtendExecutor,
     ImageToVideoExecutor,
@@ -113,6 +114,7 @@ from services.features.lora_recipes import (
 )
 from services.generation_queue.types import GenerationExecutor
 from services.prompt_enhancer_pipeline.gemini_prompt_enhancer_pipeline import GeminiPromptEnhancerPipeline
+from inference.msr.msr_pipeline_protocol import MsrPipelineLike
 from state.app_state_types import AppState, TextEncoderState
 
 logger = logging.getLogger(__name__)
@@ -148,6 +150,7 @@ class AppHandler:
         assistant_provider: AssistantProvider | None = None,
         assistant_models: LocalAssistantModels | None = None,
         url_downloader: UrlDownloader | None = None,
+        msr_pipeline_class: type[MsrPipelineLike] | None = None,
     ) -> None:
         self.config = config
 
@@ -181,7 +184,6 @@ class AppHandler:
             downloading_session=None,
             gpu_slot=None,
             active_generation=None,
-            cpu_slot=None,
             text_encoder=TextEncoderState(service=text_encoder),
             app_settings=default_settings.model_copy(deep=True),
         )
@@ -251,6 +253,7 @@ class AppHandler:
             pose_processor_pipeline_class=pose_processor_pipeline_class,
             a2v_pipeline_class=a2v_pipeline_class,
             retake_pipeline_class=retake_pipeline_class,
+            msr_pipeline_class=msr_pipeline_class,
             high_res_enabled=self._high_res_video_to_video_enabled,
             config=config,
             gpu_info=gpu_info,
@@ -441,6 +444,14 @@ class AppHandler:
                 default_nag_scale=lambda: self.settings.get_settings_snapshot().nag_scale,
             )
             for recipe in queued_ic_lora_recipes():
+                if recipe.kind == "msr":
+                    executors[recipe.recipe_id] = IcLoraMsrRecipeExecutor(
+                        self.ic_lora,
+                        self._queued_asset_resolver,
+                        lambda: self.video_generation.models_dir,
+                        recipe=recipe,
+                    )
+                    continue
                 if recipe.kind != "video":
                     executors[recipe.recipe_id] = SYNTHESIZED_IC_LORA_EXECUTORS[recipe.kind](
                         self.ic_lora,
@@ -614,6 +625,7 @@ class AppHandler:
             preflight_queued_ic_lora_recipe=self.ic_lora.preflight_queued_recipe_job,
             preflight_ic_lora_tile_sizes=self.ic_lora.preflight_recipe_tile_sizes,
             preflight_queued_synthesized_ic_lora=self.ic_lora.preflight_queued_synthesized_job,
+            preflight_queued_msr=self.ic_lora.preflight_queued_msr_job,
             high_res_enabled=self._high_res_video_to_video_enabled,
             should_use_local_encoding=self.text.should_use_local_encoding,
             image_generation_status=self.image_generation.get_status,
@@ -661,6 +673,8 @@ class ServiceBundle:
     assistant_models: LocalAssistantModels | None = None
     # None leaves URL import off. The real bundle supplies the downloader.
     url_downloader: UrlDownloader | None = None
+    # None loads LTXMsrPipeline lazily on the first MSR job. Tests inject a fake.
+    msr_pipeline_class: type[MsrPipelineLike] | None = None
 
 
 def build_default_service_bundle(config: RuntimeConfig) -> ServiceBundle:
@@ -762,4 +776,5 @@ def build_initial_state(
         assistant_provider=bundle.assistant_provider,
         assistant_models=bundle.assistant_models,
         url_downloader=bundle.url_downloader,
+        msr_pipeline_class=bundle.msr_pipeline_class,
     )

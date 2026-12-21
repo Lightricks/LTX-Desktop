@@ -896,6 +896,22 @@ def test_a_rejected_recipe_reaches_the_model_with_its_message_and_no_job_number_
     assert "Reused job numbers" not in history
 
 
+def test_the_multi_subject_reference_recipe_is_sent_to_its_home_form(client, test_state, tmp_path, setup_agent):
+    provider, _ = setup_agent
+    video = ingest(client, _mp4(tmp_path / "friends.mp4"))
+    provider.responses.extend([
+        call("get_recipe_guidance", {"recipe_id": "multi-subject-reference"}),
+        call("run_video_recipe", {"recipe_id": "multi-subject-reference", "job_number": 1, "video_asset_id": video["id"],
+                                  "params": {"model": "ltx-2.5-fast", "prompt": "Two friends talk", "resolution": "540p"}}),
+        say("Open it on Home."),
+    ])
+    body = request_body("Make a video of my two friends talking")
+    response = client.post("/api/assistant/turn", json=body)
+    assert response.status_code == 200, response.text
+    assert last_generation(response, client) is None
+    assert saved_history(test_state, body["request_id"]).count("runs only from its Home form") == 2
+
+
 def test_recipe_guidance_uses_catalog_id_not_recipe_id(client, test_state, setup_agent):
     provider, _ = setup_agent
     provider.responses.extend([call("get_recipe_guidance", {"recipe_id": "cozy-felt"}), say("Ready.")])

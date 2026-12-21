@@ -180,7 +180,7 @@ _HIGH_RES_ASPECT_RATIOS: tuple[LTXVideoGenAspectRatio, ...] = tuple(
 )
 
 _FAST_540P_DURATIONS = _local_resolution_spec(
-    fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 20)),
+    fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20)),
 )
 _FAST_LOCAL_RESOLUTIONS_DURATIONS: dict[LTXVideoGenResolution, LTXVideoGenerationResolutionSpec] = {
     # Same duration list as 540p. The pipeline runs the 540p/720p canvas and
@@ -189,41 +189,41 @@ _FAST_LOCAL_RESOLUTIONS_DURATIONS: dict[LTXVideoGenResolution, LTXVideoGeneratio
     "360p": _FAST_540P_DURATIONS,
     "540p": _FAST_540P_DURATIONS,
     "720p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "1080p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     # 1440p and 4K run long clips in overlapping windows (fast_chunking.py), so the
     # budget prices a window, not the clip.
     "1440p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "2160p": _local_resolution_spec(
         fps_to_durations=_local_fps_durations((2, 3, 4, 5, 6, 8, 10)),
         aspect_ratios=_HIGH_RES_ASPECT_RATIOS,
     ),
 }
-# A2V keeps the previous durations. 270p/360p are smaller two-pass canvases,
+# A2V starts at 5 s. 270p/360p are smaller two-pass canvases,
 # not the text-to-video first pass, and they share the 540p duration list.
 _A2V_LOCAL_RESOLUTIONS_DURATIONS: dict[LTXVideoGenResolution, LTXVideoGenerationResolutionSpec] = {
     "270p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "360p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "540p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "720p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "1080p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "1440p": _local_resolution_spec(
-        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 20)),
+        fps_to_durations=_local_fps_durations((5, 6, 8, 10, 12, 14, 16, 18, 20)),
     ),
     "2160p": _local_resolution_spec(
         fps_to_durations=_local_fps_durations((5, 6, 8, 10)),

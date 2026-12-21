@@ -33,8 +33,14 @@ import {
 } from "./types";
 import { formWithAdvancedFields, valuesForRun } from "./advancedFields";
 
+/** The backend's 422 text lists each pydantic error with the values sent, prompt and all. */
+const REQUEST_VALIDATION_DUMP = /^\d+ validation errors?:/;
+
 function errorMessage(error: unknown): string | null {
   if (error instanceof Error && error.message.trim().length > 0) {
+    if (REQUEST_VALIDATION_DUMP.test(error.message)) {
+      return "Some of the settings are not valid. Check the form and try again.";
+    }
     return error.message;
   }
   return null;
@@ -168,8 +174,11 @@ export function useFeatureForm<
   const isUnavailable =
     contextReady && (definition.isUnavailable?.(values, context) ?? false);
 
+  // A failed create names the values it was sent. Once they change, the error is stale.
+  const { isError: createFailed, reset: resetCreate } = createGeneration;
   const setValues = useCallback(
     (next: FeatureValues<FeatureSchemaMap[TId]>) => {
+      if (createFailed) resetCreate();
       const normalized = definition.normalize(next, context);
       setStoreValues(storeKey, normalized);
       setRevealedIssueIds((current) => {
@@ -181,7 +190,7 @@ export function useFeatureForm<
         return nextIds.size === current.size ? current : nextIds;
       });
     },
-    [context, definition, setStoreValues, storeKey],
+    [context, createFailed, definition, resetCreate, setStoreValues, storeKey],
   );
 
   const updateField = useCallback(

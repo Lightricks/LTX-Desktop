@@ -121,7 +121,7 @@ def should_disk_stream_cuda_weights(
     (~130 s for the ~70 GB per-generation reads) does not earn the switch, so
     non-NVMe and unknown drives stay on OffloadMode.CPU with its pageable host
     buffers (pinned_pool_fix / LTX-Desktop#141). On Windows NVMe, ltx-core 1.6.0
-    has no os.preadv and opens a fresh unbuffered handle per 8 MiB chunk, making
+    through 1.6.3 has no os.preadv and opens a fresh unbuffered handle per 8 MiB chunk, making
     disk streaming slower than CPU offload on Fast and IC-LoRA once host RAM
     clears ``cpu_ram_floor_gb`` (40 GB for Fast, 64 GB for IC-LoRA). Below that
     floor — or when ``cpu_ram_floor_gb`` is None (Edit, where full-resolution

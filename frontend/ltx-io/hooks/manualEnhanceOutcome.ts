@@ -3,6 +3,7 @@ import {
   type PromptHistoryEntry,
   appendEnhanceResult,
   resolvePromptProvenance,
+  shouldApplyEnhanceResult,
 } from "../../lib/prompt-provenance.ts";
 
 /**
@@ -37,4 +38,20 @@ export function historyAfterEnhance(input: {
       input.sourceNegativePrompt,
     ),
   });
+}
+
+/**
+ * Whether an image Enhance reply still belongs to the form. The rewrite steers toward the preset
+ * it was sent with, so a reply is dropped after the prompt or the preset changed while it ran.
+ */
+export function shouldApplyImageEnhanceResult(input: {
+  livePrompt: string;
+  sourcePrompt: string;
+  livePreset: string | undefined;
+  sourcePreset: string | undefined;
+}): boolean {
+  return (
+    shouldApplyEnhanceResult(input.livePrompt, input.sourcePrompt) &&
+    input.livePreset === input.sourcePreset
+  );
 }

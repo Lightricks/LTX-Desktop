@@ -117,6 +117,8 @@ export function useTimelineDrag(params: UseTimelineDragParams) {
   const dragPreviewRef = useRef<Record<string, DragPreviewPosition> | null>(null)
   const dragPreviewNodesRef = useRef<Map<string, DragPreviewNode>>(new Map())
   const dragPreviewRafRef = useRef<number | null>(null)
+  // A resize with no mousemove commits nothing on mouseup, so it adds no empty undo step.
+  const resizeMovedRef = useRef(false)
 
   const clearDragPreviewDom = useCallback(() => {
     if (dragPreviewRafRef.current !== null) {
@@ -603,9 +605,14 @@ export function useTimelineDrag(params: UseTimelineDragParams) {
     }
     
     // Commit drag result once (positions + overlap resolution) so history records one drag step.
-    if (draggingClip) {
-      const preview = dragPreviewRef.current
-      const originalPositions = draggingClip.originalPositions
+    // A click with no net movement commits nothing, so it adds no empty undo step.
+    // An Alt-drag always commits: its duplicates sit on the originals until resolveOverlaps runs.
+    const preview = dragPreviewRef.current
+    const originalPositions = draggingClip?.originalPositions ?? {}
+    const dragMoved = !!preview && Object.entries(preview).some(([id, target]) => (
+      target.startTime !== originalPositions[id]?.startTime || target.trackIndex !== originalPositions[id]?.trackIndex
+    ))
+    if (draggingClip && (dragMoved || draggingClip.altHeld || draggingClip.isDuplicate)) {
       const movedIds = new Set(Object.keys(originalPositions))
       setClips(prev => {
         const positioned = prev.map(clip => {
@@ -619,11 +626,12 @@ export function useTimelineDrag(params: UseTimelineDragParams) {
         })
         return resolveOverlaps(positioned, movedIds)
       })
-      clearDragPreviewDom()
     }
-    if (resizingClip) {
+    if (draggingClip) clearDragPreviewDom()
+    if (resizingClip && resizeMovedRef.current) {
       setClips(prev => resolveOverlaps(prev, new Set([resizingClip.clipId])))
     }
+    resizeMovedRef.current = false
     
     setDraggingClip(null)
     setResizingClip(null)
@@ -635,6 +643,7 @@ export function useTimelineDrag(params: UseTimelineDragParams) {
     const clip = clips.find(c => c.id === resizingClip.clipId)
     if (!clip) return
     
+    resizeMovedRef.current = true
     const deltaX = e.clientX - resizingClip.startX
     const deltaTime = deltaX / pixelsPerSecond
     const tool = resizingClip.tool

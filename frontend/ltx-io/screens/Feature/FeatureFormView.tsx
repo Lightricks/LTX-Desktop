@@ -1,7 +1,13 @@
 import { ActivityCircular } from "@ds/ActivityCircular/ActivityCircular";
 import { Button } from "@ds/Button/Button";
 import { Text } from "@ds/Text/Text";
-import { useMemo, type ComponentType, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import CloseIcon from "@ds/assets/Icons/Close/Normal.svg?react";
 
 import { EnhanceSplitButton } from "@/components/EnhanceSplitButton";
@@ -19,6 +25,9 @@ import { MotionPathField } from "./fields/MotionPathField";
 import { AdvancedFields } from "./fields/AdvancedFields";
 import { FormSeedField } from "./fields/FormSeedField";
 import { SliderField } from "./fields/SliderField";
+import { SubjectReferencesField } from "./fields/SubjectReferencesField";
+import { FieldHelpInfo, PinnedFieldHelp } from "./fields/FieldHelp";
+import { insertAtCursor } from "./fields/insertAtCursor";
 import { VideoAssetField } from "./fields/VideoAssetField";
 import type { VideoAssetRangeValue } from "./fields/VideoAssetPreview";
 import {
@@ -28,7 +37,6 @@ import {
 } from "./featureFormDisplay";
 import { ResultsFeed } from "./results/ResultsFeed";
 import { MIN_TRIM_DURATION_SECONDS } from "./trim/trimConstants.ts";
-import { Info } from "../../components/shared/Info/Info";
 import type { EmptyStateAdapter } from "./results/ResultsFeed";
 import type { ResultFrameProps } from "./results/ResultFrame";
 import {
@@ -40,6 +48,7 @@ import {
   readMotionPathFieldValue,
   readOptionsFieldValue,
   readSliderFieldValue,
+  readSubjectReferencesFieldValue,
   readVideoAssetFieldValue,
   type FeatureFieldChange,
   type FeatureFieldSchema,
@@ -74,7 +83,36 @@ export type FeatureFormPresentationAdapter<
     label: string;
     values: FeatureValues<TSchema>;
     setAsset: (asset: ExploreAsset) => void;
+    size?: "sm" | "md";
+    overlay?: boolean;
   }) => ReactNode;
+  /** Below an `image-asset` field, such as a description of the image. */
+  imageAssetAccessory?: (input: {
+    fieldId: string;
+    values: FeatureValues<TSchema>;
+    patchValues: (patch: Partial<FeatureValues<TSchema>>) => void;
+  }) => ReactNode;
+  /** In a `subject-references` tile: below the image, or inside the voice panel once a clip is set. */
+  subjectAccessory?: (input: {
+    index: number;
+    placement: "image" | "voice";
+    values: FeatureValues<TSchema>;
+    patchValues: (patch: Partial<FeatureValues<TSchema>>) => void;
+  }) => ReactNode;
+  /** Between a textarea's label and its box, such as chips that insert text at the cursor. */
+  textareaHeader?: (input: {
+    fieldId: string;
+    values: FeatureValues<TSchema>;
+    insertText: (text: string) => void;
+  }) => ReactNode;
+  /** Below a textarea field: an action that writes its text, such as filling it from the images. */
+  textareaAccessory?: (input: {
+    fieldId: string;
+    values: FeatureValues<TSchema>;
+    setText: (text: string) => void;
+  }) => ReactNode;
+  /** A textarea the user cannot edit for now, such as while an action rewrites it. */
+  isTextareaReadOnly?: (fieldId: string) => boolean;
 };
 
 export type VideoAssetRangeBinding<TSchema extends FeatureFieldSchema> = {
@@ -209,10 +247,33 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
   /** Shown under the negative prompt field, e.g. the NAG strength row. */
   negativePromptAccessory?: ReactNode;
 }) {
-  const fieldIssue = (fieldId: string) =>
-    revealedIssues.find(
+  const textareaRefs = useRef(new Map<string, HTMLTextAreaElement>());
+  // A new value moves a textarea to its top. The insert puts its scroll and caret back
+  // before the browser paints, so the box does not jump.
+  const pendingInsert = useRef<{
+    element: HTMLTextAreaElement;
+    scrollTop: number;
+    caret: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const insert = pendingInsert.current;
+    if (insert == null) return;
+    pendingInsert.current = null;
+    insert.element.scrollTop = insert.scrollTop;
+    insert.element.focus({ preventScroll: true });
+    insert.element.setSelectionRange(insert.caret, insert.caret);
+  });
+  // A field shows one issue: one that blocks Generate before a warning.
+  const fieldIssue = (fieldId: string) => {
+    const shown = revealedIssues.filter(
       (candidate) => candidate.fieldId === fieldId && candidate.tone !== "risk",
     );
+    return shown.find((candidate) => candidate.blocksGenerate !== false) ?? shown[0];
+  };
+  // The first reason Generate can't run, repeated under it: the field may be scrolled away.
+  const generateBlocker = revealedIssues.find(
+    (candidate) => candidate.blocksGenerate !== false && candidate.tone !== "risk",
+  );
   const memory = isUnavailable ? null : (form.memory ?? null);
   const memoryFits = isUnavailable || memory != null ? null : (form.memoryFits ?? null);
   const resolvedGenerateLabel =
@@ -246,6 +307,7 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                       case "textarea": {
                         const field = group.field;
                         const issue = fieldIssue(field.id);
+                        const readOnly = presentation?.isTextareaReadOnly?.(field.id) ?? false;
                         return (
                           <section
                             key={field.id}
@@ -259,17 +321,52 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                 className={styles.fieldLabel}
                               >
                                 {field.label}
-                                {field.helpText ? (
-                                  <Info
-                                    content={field.helpText}
-                                    side="top"
-                                    align="start"
-                                    maxWidth={280}
-                                    size="sm"
-                                  />
-                                ) : null}
+                                {field.helpText ? <FieldHelpInfo helpText={field.helpText} /> : null}
                               </Text>
+                              {presentation?.textareaHeader?.({
+                                fieldId: field.id,
+                                values,
+                                insertText: (snippet) => {
+                                  if (readOnly) return;
+                                  const element = textareaRefs.current.get(field.id);
+                                  const current = String(values[field.dataKey] ?? "");
+                                  const start = element?.selectionStart ?? current.length;
+                                  const end = element?.selectionEnd ?? current.length;
+                                  const next = insertAtCursor(current, start, end, snippet);
+                                  if (element) {
+                                    // The browser's own insert keeps the scroll and adds one undo
+                                    // step; its input event reaches onChange like typing does.
+                                    element.focus({ preventScroll: true });
+                                    element.setSelectionRange(start, end);
+                                    const inserted = next.text.slice(
+                                      start,
+                                      next.text.length - (current.length - end),
+                                    );
+                                    if (document.execCommand("insertText", false, inserted)) return;
+                                  }
+                                  if (element) {
+                                    pendingInsert.current = {
+                                      element,
+                                      scrollTop: element.scrollTop,
+                                      caret: next.caret,
+                                    };
+                                  }
+                                  onFieldChange(
+                                    createFeatureFieldChange<TSchema, TextareaFieldKey<TSchema>>({
+                                      kind: "textarea",
+                                      fieldId: field.id,
+                                      dataKey: field.dataKey,
+                                      value: next.text,
+                                    }),
+                                  );
+                                },
+                              })}
+                              {field.helpText ? <PinnedFieldHelp helpText={field.helpText} /> : null}
                               <textarea
+                                ref={(element) => {
+                                  if (element) textareaRefs.current.set(field.id, element);
+                                  else textareaRefs.current.delete(field.id);
+                                }}
                                 className={
                                   field.compact
                                     ? `${styles.textarea} ${styles.negativePromptTextarea}`
@@ -278,6 +375,7 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                 value={String(values[field.dataKey] ?? "")}
                                 placeholder={field.placeholder}
                                 disabled={field.disabledReason != null}
+                                readOnly={readOnly}
                                 onChange={(event) =>
                                   onFieldChange(
                                     createFeatureFieldChange<
@@ -292,8 +390,31 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                   )
                                 }
                               />
+                              {presentation?.textareaAccessory?.({
+                                fieldId: field.id,
+                                values,
+                                setText: (text) =>
+                                  onFieldChange(
+                                    createFeatureFieldChange<
+                                      TSchema,
+                                      TextareaFieldKey<TSchema>
+                                    >({
+                                      kind: "textarea",
+                                      fieldId: field.id,
+                                      dataKey: field.dataKey,
+                                      value: text,
+                                    }),
+                                  ),
+                              })}
                               {issue ? (
-                                <span className={styles.fieldError}>
+                                <span
+                                  className={
+                                    issue.blocksGenerate === false
+                                      ? styles.fieldNotice
+                                      : styles.fieldError
+                                  }
+                                  role={issue.blocksGenerate === false ? "status" : undefined}
+                                >
                                   {issue.message}
                                 </span>
                               ) : field.disabledReason ? (
@@ -393,12 +514,14 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                               issue={issue}
                               action={
                                 presentation?.imageAssetAction
-                                  ? ({ setAsset }) =>
+                                  ? ({ setAsset, size, overlay }) =>
                                       presentation.imageAssetAction?.({
                                         fieldId: field.id,
                                         label: field.label,
                                         values,
                                         setAsset,
+                                        size,
+                                        overlay,
                                       })
                                   : undefined
                               }
@@ -416,6 +539,13 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                 )
                               }
                             />
+                            {onPatchValues
+                              ? presentation?.imageAssetAccessory?.({
+                                  fieldId: field.id,
+                                  values,
+                                  patchValues: onPatchValues,
+                                })
+                              : null}
                           </section>
                         );
                       }
@@ -657,6 +787,54 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                           </section>
                         );
                       }
+                      case "subject-references": {
+                        const field = group.field;
+                        return (
+                          <section
+                            key={field.id}
+                            className={styles.stepSection}
+                          >
+                            <SubjectReferencesField
+                              field={field}
+                              tileAccessory={
+                                onPatchValues && presentation?.subjectAccessory
+                                  ? (index, placement) =>
+                                      presentation.subjectAccessory?.({
+                                        index,
+                                        placement,
+                                        values,
+                                        patchValues: onPatchValues,
+                                      })
+                                  : undefined
+                              }
+                              value={readSubjectReferencesFieldValue(values, field.dataKey)}
+                              issue={fieldIssue(field.id)}
+                              imageAction={
+                                presentation?.imageAssetAction
+                                  ? (input) =>
+                                      presentation.imageAssetAction?.({
+                                        ...input,
+                                        values,
+                                      })
+                                  : undefined
+                              }
+                              onChange={(nextValue) =>
+                                onFieldChange(
+                                  createFeatureFieldChange<
+                                    TSchema,
+                                    typeof field.dataKey
+                                  >({
+                                    kind: "subject-references",
+                                    fieldId: field.id,
+                                    dataKey: field.dataKey,
+                                    value: nextValue,
+                                  }),
+                                )
+                              }
+                            />
+                          </section>
+                        );
+                      }
                       default:
                         return assertNever(group);
                     }
@@ -711,7 +889,16 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                           }
                           className={styles.generateButton}
                         />
-                        {resolvedGenerateHint ? (
+                        {generateBlocker && !isUnavailable && !isDownloadBusy ? (
+                          <Text
+                            as="span"
+                            variant="body"
+                            size="sm"
+                            className={styles.generateBlocker}
+                          >
+                            {generateBlocker.message}
+                          </Text>
+                        ) : resolvedGenerateHint ? (
                           <Text
                             as="span"
                             variant="body"

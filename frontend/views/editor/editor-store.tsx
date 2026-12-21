@@ -4,6 +4,7 @@ import { useStoreWithEqualityFn } from 'zustand/traditional'
 import type { EditorState } from './editor-state'
 import { equalUndoSnapshot, getUndoSnapshot } from './editor-state'
 import * as editorActions from './editor-actions'
+import { markEditorEdited } from '../../lib/editor-analytics/editor-analytics'
 
 const MAX_UNDO_HISTORY = 50
 
@@ -132,7 +133,14 @@ export function useEditorActions(): EditorActions {
         const apply = key === 'undo' || key === 'redo'
           ? setStateWithoutHistory
           : setStateWithHistory
-        apply(prev => action(prev, ...args))
+        let edited = false
+        apply(prev => {
+          const next = action(prev, ...args)
+          // Same test as the undo history, so selection, playback, and zoom are not edits.
+          edited = !equalUndoSnapshot(getUndoSnapshot(prev), getUndoSnapshot(next))
+          return next
+        })
+        if (edited) markEditorEdited()
       }
     }
     return actions

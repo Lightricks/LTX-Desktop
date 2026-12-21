@@ -231,13 +231,13 @@ Where each way shows up below:
 
 - **Text/image/audio generation runs on 10 GB cards and up.** When a clip
   is too big for one pass, the app makes it in overlapping parts instead of
-  refusing it: a 12 GB card runs 720p at 20 seconds and 1080p at 10
+  refusing it: a 12 GB card runs 720p at 20 seconds and 1080p at 14
   seconds in parts, and a 16 GB card runs 1080p at 20 seconds in parts. Those
   numbers are at 24 fps — higher frame rates trim the top (see below). 8 GB
   cards sit below the 9 GB floor — the app routes them to the API
   automatically.
 - **1440p and 4K text/image/audio generation runs in overlapping time
-  windows and needs a bigger card.** 1440p: up to 10 seconds on 16 GB, 20 on
+  windows and needs a bigger card.** 1440p: up to 12 seconds on 16 GB, 20 on
   24 GB and 32 GB. 4K: up to 10 seconds on 24 GB and 32 GB cards (on 24 GB
   at 24/25 fps; fewer seconds at 48/50 fps). Both are slow — on an RTX 5090 a
   3-second 4K clip takes about 7 minutes and a 10-second one about 26. Jobs
@@ -509,8 +509,8 @@ up to 10 s (no 21:9 at 4K; audio-to-video starts at 5 s).
   windows at 1440p** and up to **15 windows at 4K** — the longest runs we have
   run on an RTX 5090. (We also ran 1440p as 20 short 41-frame windows, but the
   app counts windows, not their length, so it stops at 9.) That is what the
-  rows above show: 16 GB cards reach 10 s at 1440p (7 windows of 49 frames, 8
-  at 25 fps; 4 s runs in 2 windows of 73 frames),
+  rows above show: 16 GB cards reach 12 s at 1440p (9 windows of 49 frames, at
+  24 and 25 fps; 4 s runs in 2 windows of 73 frames),
   and 24 GB and 32 GB cards reach 20 s (2 windows of 129 frames at 6 and 8 s
   and 3–6 windows of 97 frames at 10–20 s on 24 GB; 5
   windows of 129 frames on 32 GB); 4K clips of 10 s need 24 GB (2 windows of
@@ -519,7 +519,7 @@ up to 10 s (no 21:9 at 4K; audio-to-video starts at 5 s).
   the rows (4K on 16 GB, 1440p past 2 s on 12 GB), are refused in Cautious mode and need
   [Brave mode](#brave-mode).
 - **Frame rate.** 25 fps matches 24 fps. At 48/50 fps the clip has twice the
-  frames, so more windows: 1440p tops out at 6 s on 16 GB, 10 s on 24 GB and
+  frames, so more windows: 1440p tops out at 6 s on 16 GB, 14 s on 24 GB and
   20 s on 32 GB; 4K at 6 s on 24 GB, and 10 s on 32 GB.
 - **Image-to-video and audio-to-video** are priced the same as text-to-video
   and offered on the same rows (we ran both at 1440p and 4K on the RTX 5090).
@@ -621,17 +621,18 @@ warning:
   Intel Macs, run local generation via the API instead — the app routes you
   automatically.
 - **1440p runs on every Mac, 4K needs 32 GB, and both take hours.** In
-  Cautious mode 1440p runs up to 6 seconds at 24 fps on a 24 GB Mac, 10 seconds
+  Cautious mode 1440p runs up to 6 seconds at 24 fps on a 24 GB Mac, 14 seconds
   on 32 and 36 GB Macs, and 20 seconds on 48 GB Macs and up. 4K runs up to 2
   seconds on a 32 GB Mac, 3 seconds on a 36 GB Mac and 10 seconds on 48 GB and
   up.
 - **Higher frame rates cost more memory.** 25 fps matches 24 fps almost
   everywhere; 48/50 fps render twice the frames, so the longest clips step
-  down — 1080p stops at 8 seconds on a 24 GB Mac and 10 seconds on 32–36 GB
-  Macs, and 1440p at 3 to 6 seconds below 48 GB.
+  down — 1080p stops at 8 seconds on a 24 GB Mac, 14 seconds on a 32 GB Mac
+  and 16 seconds on a 36 GB Mac, and 1440p at 3 to 6 seconds below 48 GB.
 - **Ultrawide costs more memory.** Every cell offers 21:9 through 9:16; the
-  tables show 16:9. Narrower shapes fit wherever 16:9 fits, but 21:9
-  ultrawide costs ~30% more and can refuse where 16:9 runs.
+  tables show 16:9. Narrower shapes fit wherever 16:9 fits, except 9:16 at
+  1440p, which can stop one length shorter. 21:9 ultrawide costs ~30% more and
+  can refuse where 16:9 runs.
 - **Ingredients from tall phone photos is the priciest Mac IC-LoRA job.** A
   20-second clip needs a 48 GB Mac (it asks ~29.4 GB against a typical ~25.0 GB
   allowance on 32 GB Macs and ~28.1 GB on 36 GB Macs); wide images run
@@ -725,21 +726,24 @@ windows we ran on the Mac. Those shorter parts are calculated from the Mac runs
 and from the Windows runs, which show a part's extra memory scaling with its
 size; they have not been run on a Mac.
 
-**Frame rate (24/25/48/50 fps).** 25 fps matches the table except 4K on 48 GB
-Macs (8 s instead of 10 s). 48 and 50 fps render twice the frames, so long
-clips need more parts, and the 5-part limit sets the top: 540p and 720p run
-through 20 s on every Mac; 1080p runs through 8 s on a 24 GB Mac, 10 s on 32
-and 36 GB Macs and 20 s on 48 GB and up. At 1440p, 48/50 fps fits 3 s on a 24
-GB Mac, 6 s on 32 and 36 GB Macs and 10 s on 48 GB and up. At 4K the 7-window
+**Frame rate (24/25/48/50 fps).** 25 fps matches 24 fps except 1440p on a 32 GB
+Mac (12 s instead of 14 s) and 4K on 48 GB Macs (8 s instead of 10 s). 48 and
+50 fps render twice the frames, so long clips need more parts, and the 5-part
+limit sets the top: 540p and 720p run through 20 s on every Mac; 1080p runs
+through 8 s on a 24 GB Mac, 14 s on a 32 GB Mac, 16 s on a 36 GB Mac and 20 s
+on 48 GB and up. At 1440p, 48/50 fps fits 3 s on a 24 GB Mac, 6 s on 32 and
+36 GB Macs, and 12 s (48 fps) or 10 s (50 fps) on 48 GB and up. At 4K the 7-window
 limit sets the top: a 48 GB Mac or larger gets up to 5 s at 48 fps and 4 s at
 50 fps, and smaller Macs no 4K clip at 48/50 fps. The picker lists each frame
 rate's durations separately.
 
 **Aspect ratio.** Every cell offers 21:9, 16:9, 3:2, 4:3, 1:1, 4:5, and 9:16.
-Narrower and square shapes fit wherever 16:9 fits. 21:9 ultrawide costs ~30%
+Narrower and square shapes fit wherever 16:9 fits, except 9:16 at 1440p: it stops
+at 12 s on a 32 GB Mac at 24 fps (16:9: 14 s), and at 10 s at 48 fps on 48 GB and
+up (16:9: 12 s). 21:9 ultrawide costs ~30%
 more and can refuse where 16:9 runs: at 1440p it stops at 2 s on a 24 GB Mac,
-8 s on a 32 GB Mac and 10 s on 36 GB and up, and at 1080p at 10 s on a 24 GB
-Mac. The app re-checks your exact Mac at Generate and names its numbers. The
+8 s on a 32 GB Mac, 10 s on a 36 GB Mac and 14 s on 48 GB and up, and at 1080p
+at 10 s on a 24 GB Mac. The app re-checks your exact Mac at Generate and names its numbers. The
 model was trained on 16:9 and 9:16; the picker marks the other ratios with a
 quality warning.
 
@@ -819,8 +823,9 @@ warning:
 
 - Any text/image/audio clip below 1440p that has to run in more than 5 parts
   (for example 1080p 20 s on a 24 GB Mac).
-- 1440p text/image/audio generation past 5 parts: past 6 s on a 24 GB Mac, 20 s
-  on 32 and 36 GB Macs, and 20 s at 48/50 fps on 48 GB Macs and up.
+- 1440p text/image/audio generation past 5 parts: past 6 s on a 24 GB Mac, past
+  14 s on 32 and 36 GB Macs (past 12 s at 25 fps on 32 GB), and past 12 s at
+  48 fps or 10 s at 50 fps on 48 GB Macs and up.
 - 4K text/image/audio generation past 7 windows, and 4K longer than your Mac
   fits (past 2 s on 32 GB, past 3 s on 36 GB, any 4K on 24 GB). These are over
   the memory allowance, so the warning says the job may fail.
@@ -835,7 +840,7 @@ warning:
 ### On Windows
 
 **"I have an RTX 4070 (12 GB) and 32 GB of RAM. What can I do?"**
-Generation: up to 720p at 20 seconds and 1080p at 10 seconds, in parts.
+Generation: up to 720p at 20 seconds and 1080p at 14 seconds, in parts.
 Editing: 540p up to ~16 seconds, 720p up to ~9 seconds, or 1080p up to ~3.5 seconds — on an NVMe
 drive these run about 1.5× slower than full speed (normal, not broken).
 IC-LoRA needs 48 GB of RAM on the fast-drive path (64 on Standard) — with
@@ -873,12 +878,12 @@ Longer 1440p/4K IC-LoRA clips and longer 4K edits need Brave mode. Big jobs stil
 Yes at 24 or 25 fps: it runs in ten 41-frame windows, so expect a long run, and
 the memory need on a 24 GB card is calculated from our 5090 runs, not run on
 that card. At 48/50 fps it tops out at 6 seconds. 1440p is available up to 20
-seconds at 24/25 fps (and 10 seconds at 48/50 fps); a 20-second 1440p clip at
+seconds at 24/25 fps (and 14 seconds at 48/50 fps); a 20-second 1440p clip at
 48/50 fps needs Brave mode.
 
 **"Why is 20 seconds missing at 50 fps?"**
 Because 50 fps renders twice the frames of 24 fps, so a clip needs more
-memory or more parts. On a 16 GB card 1080p stops at 10 seconds at 50 fps (20
+memory or more parts. On a 16 GB card 1080p stops at 16 seconds at 50 fps (20
 at 24 fps), and on a 10 GB card 540p stops at 4 seconds. Pick 24 fps or a
 shorter clip — the picker shows each frame rate's own durations.
 
@@ -887,7 +892,7 @@ shorter clip — the picker shows each frame rate's own durations.
 **"I have a MacBook Pro with 48 GB. What can I do?"**
 Everything in the Mac tables above, including 1080p at 10 seconds, 1440p up to
 20 seconds, and 4K up to 10 seconds (the last two take hours). If your Mac has
-24 GB, the only things off the menu in Cautious mode are 1080p past 10
+24 GB, the only things off the menu in Cautious mode are 1080p past 16
 seconds, 1440p past 6 seconds, and 4K — shorter or lower-resolution versions of
 the same idea still run, some of them in parts.
 

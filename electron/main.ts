@@ -6,8 +6,8 @@ import { readAppState } from './app-state'
 import { setupCSP } from './csp'
 import { installDeepLinkInbox } from './deep-link-inbox'
 import { registerDeepLinkProtocolClient } from './deep-link-protocol'
-import { registerExportHandlers } from './export/export-handler'
-import { stopExportProcess } from './export/ffmpeg-utils'
+import { registerEditorAnalyticsHandlers } from './editor-analytics/register'
+import { cancelExport, registerExportHandlers } from './export/export-handler'
 import { registerAppHandlers } from './ipc/app-handlers'
 import { registerAssetsHandlers } from './ipc/assets-handlers'
 import { registerFileHandlers } from './ipc/file-handlers'
@@ -135,6 +135,7 @@ if (!gotLock) {
   registerMediaHandlers()
   registerLogHandlers()
   registerExportHandlers()
+  registerEditorAnalyticsHandlers()
   registerVideoProcessingHandlers()
 
   app.whenReady().then(async () => {
@@ -176,7 +177,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     stopRemoteKeepAwake()
-    stopExportProcess()
+    cancelExport()
     stopPythonBackend()
   })
 }

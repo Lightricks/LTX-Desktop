@@ -184,6 +184,7 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
         fast_video_pipeline_class=type(fake_services.fast_video_pipeline),
         image_generation_pipeline_class=type(fake_services.image_generation_pipeline),
         ic_lora_pipeline_class=type(fake_services.ic_lora_pipeline),
+        msr_pipeline_class=type(fake_services.msr_pipeline),
         depth_processor_pipeline_class=type(fake_services.depth_processor_pipeline),
         pose_processor_pipeline_class=type(fake_services.pose_processor_pipeline),
         a2v_pipeline_class=type(fake_services.a2v_pipeline),

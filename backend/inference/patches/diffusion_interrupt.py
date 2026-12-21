@@ -12,8 +12,9 @@ sigma schedules the pipelines pass in. Step-based progress reporting was
 proposed by Sergio Gil (@jimeneztion).
 
 Raising from the denoiser unwinds ``DiffusionStage.__call__``'s transformer
-context, so stage 2 / VAE / ffmpeg never run and ``diffusion_stage_cache``
-``_in_use`` drops. GPU weights stay loaded.
+context, so stage 2 / VAE / ffmpeg never run. With transformer residency on, GPU
+weights stay loaded until the next ``transformer_residency.evict()``. This wrapper is
+the one place every stage call passes, so it also runs the residency build/reuse log.
 
 Wrap the argument named ``denoiser`` via ``signature.bind``, not ``args[0]``.
 A positional reorder still hits the denoiser; a missing name raises at the
@@ -36,6 +37,7 @@ from typing import Any, cast
 
 from ltx_pipelines.utils.blocks import DiffusionStage
 
+from inference import transformer_residency
 from inference.finite_guard import wrap_denoiser as wrap_finite
 from inference.interrupt import wrap_denoiser
 
@@ -129,7 +131,8 @@ def _call_with_interrupt(self: DiffusionStage, *args: Any, **kwargs: Any) -> Any
 
             loop = euler_denoising_loop
         bound.arguments["loop"] = _loop_with_step_count(cast(Callable[..., Any], loop))
-    return _original_call(*bound.args, **bound.kwargs)
+    with transformer_residency.logged_stage_call(self):
+        return _original_call(*bound.args, **bound.kwargs)
 
 
 DiffusionStage.__call__ = _call_with_interrupt  # type: ignore[method-assign]

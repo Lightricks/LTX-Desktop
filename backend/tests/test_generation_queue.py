@@ -46,7 +46,7 @@ from services.generation_queue.control import (
 )
 from services.generation_queue.registry import ExecutorRegistry
 from services.generation_queue.runner import QueueRunner
-from inference.patches import diffusion_stage_cache
+from inference import transformer_residency
 from services.generation_queue.sessions import JobSession
 from services.generation_queue.types import (
     ExecutionOutcome,
@@ -482,12 +482,13 @@ def test_runner_claims_and_succeeds_one_generation(test_state) -> None:
         runner.stop()
 
 
-class _CacheObservingExecutor(FakeGenerationExecutor):
-    """Records whether a cached transformer was still resident when execute ran."""
+class _EvictObservingExecutor(FakeGenerationExecutor):
+    """Records how many evictions ran before execute."""
 
-    def __init__(self) -> None:
+    def __init__(self, evictions: list[int]) -> None:
         super().__init__()
-        self.cache_resident_at_execute: bool | None = None
+        self._evictions = evictions
+        self.evictions_at_execute: int | None = None
 
     def execute(
         self,
@@ -495,22 +496,16 @@ class _CacheObservingExecutor(FakeGenerationExecutor):
         outputs: tuple[OutputAllocation, ...],
         session: JobSession,
     ) -> ExecutionOutcome:
-        self.cache_resident_at_execute = diffusion_stage_cache._cached_model is not None  # noqa: SLF001
+        self.evictions_at_execute = len(self._evictions)
         return super().execute(generation, outputs, session)
 
 
-class _MetaMovable:
-    def to(self, device: str) -> _MetaMovable:
-        del device
-        return self
-
-
 def test_runner_releases_before_execute_sample(test_state, monkeypatch) -> None:
-    # The execute-time budget samples free inside execute; a still-resident cache charges D.
-    monkeypatch.setattr(diffusion_stage_cache, "_cached_model", _MetaMovable())
-    monkeypatch.setattr(diffusion_stage_cache, "_cached_key", ("previous-job",))
+    # The execute-time budget samples free inside execute; a still-resident transformer charges D.
+    evictions: list[int] = []
+    monkeypatch.setattr(transformer_residency, "evict", lambda: evictions.append(1))
     db = SqliteStore(test_state.config.app_data_dir)
-    executor = _CacheObservingExecutor()
+    executor = _EvictObservingExecutor(evictions)
     runner = make_runner(test_state, db, executor)
     generation = db.insert_generation("text-to-video", _spec("fox"))
     runner.start()
@@ -521,14 +516,14 @@ def test_runner_releases_before_execute_sample(test_state, monkeypatch) -> None:
         )
     finally:
         runner.stop()
-    assert executor.cache_resident_at_execute is False
+    assert executor.evictions_at_execute == 1
 
 
 def test_runner_reclaim_failure_does_not_fail_job(test_state, monkeypatch) -> None:
     def _failing_evict() -> None:
         raise RuntimeError("reclaim failed")
 
-    monkeypatch.setattr(diffusion_stage_cache, "evict", _failing_evict)
+    monkeypatch.setattr(transformer_residency, "evict", _failing_evict)
     db = SqliteStore(test_state.config.app_data_dir)
     runner = make_runner(test_state, db, FakeGenerationExecutor())
     generation = db.insert_generation("text-to-video", _spec("fox"))
@@ -1614,7 +1609,7 @@ def test_text_to_video_rejects_capability_invalid_params_before_pipeline(
         params={
             "prompt": "a red fox",
             "model": "ltx-2.5-fast",
-            "resolution": "1080p",
+            "resolution": "2160p",
             "duration": 12,
             "fps": 24,
         }
@@ -1633,7 +1628,7 @@ def test_text_to_video_rejects_capability_invalid_params_before_pipeline(
     assert exc_info.value.code == "INVALID_VIDEO_GENERATION_SPEC"
     assert exc_info.value.detail == (
         "Unsupported local text-to-video duration '12' for pipeline 'fast' "
-        "at resolution '1080p' and fps '24'"
+        "at resolution '2160p' and fps '24'"
     )
     assert fake_services.fast_video_pipeline.create_loras == []
     assert fake_services.fast_video_pipeline.generate_calls == []

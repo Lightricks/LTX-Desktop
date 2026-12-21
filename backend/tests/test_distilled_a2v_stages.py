@@ -241,8 +241,11 @@ def test_both_stages_use_the_ancestral_loop_only_on_ancestral_checkpoints(
     assert [call["loop"] is not None for call in calls] == [ancestral, ancestral]
 
 
-def test_a_still_past_the_snapped_clip_is_rejected_before_any_denoising(monkeypatch: pytest.MonkeyPatch) -> None:
-    """10 frames snap to 9, so a still at frame 9 passed the unsnapped check and was dropped later."""
+def test_a_replace_past_the_snapped_clip_is_rejected_before_any_denoising(monkeypatch: pytest.MonkeyPatch) -> None:
+    """10 frames snap to 9, so a still at frame 9 passed the unsnapped check and was dropped later.
+
+    Since 1.6.2 a guide past the clip is kept after the last frame; a replace is still rejected.
+    """
     pipe, calls, _ = _pipeline(monkeypatch)
 
     with pytest.raises(ValueError):
@@ -253,7 +256,7 @@ def test_a_still_past_the_snapped_clip_is_rejected_before_any_denoising(monkeypa
             width=_WIDTH,
             num_frames=_FRAMES + 1,
             frame_rate=24.0,
-            images=[ImageConditioningInput.at("end.png", _FRAMES, 1.0)],
+            images=[ImageConditioningInput.replace("end.png", _FRAMES, 1.0)],
             audio_path="speech.wav",
         )
 

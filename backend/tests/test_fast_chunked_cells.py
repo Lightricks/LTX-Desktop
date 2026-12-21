@@ -50,8 +50,7 @@ def test_a_single_pass_cell_is_never_listed() -> None:
     assert ("540p", 24, 20) not in listed
     assert ("540p", 48, 20) in listed
     assert {(c.fps, c.duration) for c in chunked if c.resolution == "720p" and c.duration <= 20} == {
-        (48, 20),
-        (50, 20),
+        (fps, seconds) for fps in (48, 50) for seconds in (12, 14, 16, 18, 20)
     }
 
 

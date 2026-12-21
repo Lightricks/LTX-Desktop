@@ -20,8 +20,10 @@ For each patch:
 Forked pipeline classes copy upstream bodies, and a signature test does not catch body drift. On every bump diff these against the new upstream and re-run their tests:
 
 - `TiledICLoraPipeline._video_conditionings` (`ic_lora_pipeline/tiled_ic_lora_pipeline.py`) copies upstream `ICLoraPipeline._video_conditionings`; keep the `apply_ic_lora` gate and only change `encode_tiling`.
+- `AncestralStage` (`ic_lora_pipeline/ancestral_stage.py`) needs upstream `ICLoraPipeline.stream_chunks` to call `self._diffusion_stage.with_loras` once per stage, in stage order. Delete it when upstream takes a sampler per stage. `TiledICLoraPipeline._decode_source_audio` wraps the upstream method to make the audio stereo.
 - `DistilledPipelineWithSkipStage2._call_stage_1_only` mirrors stage 1 of `DistilledPipeline`.
 - `DistilledA2VPipeline` and `LTXRetakePipeline` call `DiffusionStage` directly.
+- `conditioning_audio` (`ic_lora_pipeline/ic_lora_inference.py`) calls the private upstream `ltx_pipelines.ic_lora._validate_source_audio(source, *, audio, duration)` and relies on its `ValueError` for a track short of the clip on the 25 fps audio latent grid. That refusal decides between padding a track under one latent frame short, conditioning on it, and muxing it. Check both the signature and the short-track semantics (`test_ltx_contract.py` covers both), and re-run `test_ic_lora_source_audio.py`.
 - `NagDistilledMixin` (`fast_video_pipeline/nag_distilled.py`) wraps `DistilledPipeline._prepare_run` and `stream_chunks`. `nag_cross_attention` replaces `BasicAVTransformerBlock._apply_text_cross_attention`; diff it against upstream, including `apply_cross_attention_adaln` and `Attention.forward`.
 
 Size latents with `stage.video_scale_factors` (transformer geometry). `tiling_scale_factors_for_vae` is the decoder's tiling scale (2x8x8 on the 2.5 DiffVAE) and is only for `ensure_tiling_config`.

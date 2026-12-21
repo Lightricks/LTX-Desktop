@@ -264,7 +264,8 @@ tiling/VRAM bugs these scenarios exist to catch.
 cd backend/performance_runner
 uv run python sanity.py --tags bump --gate-integrity
 uv run python sanity.py --tags bump --model-id 2.5 --use-conv-vae --gate-integrity
-uv run python soak_test.py --n 3 --label bump_e4 --set-cache on   # E4 stage-cache floor
+uv run python soak_test.py --n 3 --label bump_e4 --set-cache on   # E4 transformer-residency floor
+uv run python msr_validation.py --models-dir "<app data>/models" --cases 01 --residency on   # E4 on MSR
 ```
 
 | Tag / key                           | Experiment                  | Watch                                  |
@@ -272,7 +273,8 @@ uv run python soak_test.py --n 3 --label bump_e4 --set-cache on   # E4 stage-cac
 | `t2v_540p_8s`, `t2v_1080p_5s`       | E1 decode VRAM              | completes (no hang at device capacity) |
 | those plus `last_frames_not_black`  | E2 MPS tail-frame zeroing   | each of last ~8 frames has non-zero luma (fails closed without ffmpeg) |
 | `iclora_stage2_on`                  | E3 two-stage IC-LoRA        | completes with `skip_stage_2=false` (stage 2 is not forced onto streaming) |
-| `soak_test.py --n 3 --set-cache on` | E4 stage-cache soak         | flat reserved-VRAM floor               |
+| `soak_test.py --n 3 --set-cache on` | E4 transformer residency (`with_active_weights`) | flat reserved-VRAM floor; at least one `[transformer-residency] released` line per generation |
+| `msr_validation.py --residency on`  | E4 on MSR (two LoRA stages) | `seconds_wall` below the `--residency off` run; same output as off |
 | `mkf_interpolation`                 | guide-all image binding     | output exists                          |
 | `cancel_mid_denoise`                | interrupt hook              | generate returns `cancelled` after `phase=inference` |
 | `iclora_day_to_night`               | shipped skip_stage_2 tiling | no OOM / crawl                         |

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 from ltx_core.model.video_vae import TileSizeConfig
+from ltx_pipelines.chunks import OutOfClipGuideRepeat
 from ltx_pipelines.ic_lora import ICLoraPipeline
 from ltx_pipelines.utils.media_io import PlaybackSegment
 from ltx_pipelines.utils.types import ImageConditioningInput, LoadedImageConditioning
@@ -65,7 +66,8 @@ def test_video_conditionings_passes_desktop_encode_tiling(monkeypatch) -> None:
         return ["reference"]
 
     def fake_images(chunk, **kwargs):  # noqa: ARG001
-        return ["image"]
+        captured["num_frames"] = kwargs["num_frames"]
+        return ["image"] if kwargs["images"] else []
 
     monkeypatch.setattr(
         "ltx_pipelines.chunks.conditionings.reference_video_conditionings_for_chunk",
@@ -78,12 +80,13 @@ def test_video_conditionings_passes_desktop_encode_tiling(monkeypatch) -> None:
     pipe.image_conditioner = lambda build: build(object())
     color_space = object()
     ctx = SimpleNamespace(
-        images=[],
+        images=[_loaded("first.png", 0)],
         num_frames=121,
         video_conditioning=[("ref.mp4", 1.0)],
         conditioning_attention_strength=0.7,
         conditioning_attention_mask=None,
         color_space=color_space,
+        out_of_clip_guides=OutOfClipGuideRepeat.PER_CHUNK,
     )
     # 40 * 32 = 1280, 22 * 32 = 704. Exceeds one default tile at 121 frames.
     chunk = SimpleNamespace(
@@ -101,6 +104,7 @@ def test_video_conditionings_passes_desktop_encode_tiling(monkeypatch) -> None:
     assert captured["temporal"] == 2
     assert captured["strength"] == 0.7
     assert captured["color_space"] is color_space
+    assert captured["num_frames"] == 121
     # Audio-only chunks carry no video, so nothing is encoded.
     assert make(SimpleNamespace(video=None, layout=SimpleNamespace(pixel_frames=0))) == []
 
@@ -137,6 +141,7 @@ def _still_ctx(*images: LoadedImageConditioning) -> SimpleNamespace:
         conditioning_attention_strength=1.0,
         conditioning_attention_mask=None,
         color_space=object(),
+        out_of_clip_guides=OutOfClipGuideRepeat.PER_CHUNK,
     )
 
 
@@ -149,26 +154,18 @@ def _still_pipeline(downscale: int = 1) -> TiledICLoraPipeline:
 
 
 def test_negative_frame_still_is_appended_after_the_reference_video(monkeypatch) -> None:
-    seen: dict[str, object] = {}
+    calls: list[dict[str, object]] = []
 
     def fake_images(chunk, **kwargs):  # noqa: ARG001
-        seen["frame_images"] = kwargs["images"]
-        return ["image"]
+        calls.append(kwargs)
+        return ["still" if kwargs["images"][0].frame_idx < 0 else "image"]
 
     def fake_reference(chunk, **kwargs):  # noqa: ARG001
         return ["reference"]
 
-    def fake_stills(**kwargs):
-        seen["stills"] = kwargs["images"]
-        seen["size"] = (kwargs["height"], kwargs["width"])
-        return ["still"]
-
     monkeypatch.setattr("ltx_pipelines.chunks.conditionings.image_conditionings_for_chunk", fake_images)
     monkeypatch.setattr(
         "ltx_pipelines.chunks.conditionings.reference_video_conditionings_for_chunk", fake_reference
-    )
-    monkeypatch.setattr(
-        "inference.ic_lora_pipeline.tiled_ic_lora_pipeline.image_conditionings", fake_stills
     )
     first_frame = _loaded("first.png", 0)
     still = _loaded("look.png", -1)
@@ -182,9 +179,30 @@ def test_negative_frame_still_is_appended_after_the_reference_video(monkeypatch)
     )
 
     assert make(chunk) == ["image", "reference", "still"]
-    assert seen["frame_images"] == [first_frame]
-    assert seen["stills"] == [still]
-    assert seen["size"] == (16 * 32, 24 * 32)
+    frame_call, still_call = calls
+    assert frame_call["images"] == [first_frame]
+    assert still_call["images"] == [still]
+    assert still_call["num_frames"] == 121
+    assert still_call["out_of_clip_guides"] is OutOfClipGuideRepeat.PER_CHUNK
+
+
+def test_still_reaches_every_chunk_with_per_chunk_guides() -> None:
+    """Upstream ``images_for_chunk`` keeps a -1 guide at local -1 in a later window."""
+    from ltx_pipelines.chunks.conditionings import images_for_chunk
+
+    still = _loaded("look.png", -1)
+    later_window = SimpleNamespace(
+        layout=SimpleNamespace(
+            pixel_frames=57,
+            start_pixel_frame=64,
+            local_frame_index=lambda idx: idx - 64 if 64 <= idx < 121 else None,
+        )
+    )
+
+    (local,) = images_for_chunk(later_window, [still], 121, OutOfClipGuideRepeat.PER_CHUNK)  # type: ignore[arg-type]
+
+    assert local.frame_idx == -1
+    assert images_for_chunk(later_window, [still], 121, OutOfClipGuideRepeat.ONCE) == []  # type: ignore[arg-type]
 
 
 def test_still_at_another_negative_index_is_rejected() -> None:
@@ -201,12 +219,26 @@ def test_still_with_a_reference_downscale_is_rejected() -> None:
         _still_pipeline(downscale=2)._video_conditionings(ctx, SimpleNamespace(apply_ic_lora=True), {})
 
 
-def test_stage_without_ic_lora_rejects_a_negative_frame_still() -> None:
-    """The upstream closure refuses a negative index, so a still never reaches a plain stage."""
-    ctx = _still_ctx(_loaded("look.png", -1))
+def test_two_stage_run_without_ic_lora_on_stage_2_rejects_a_negative_frame_still() -> None:
+    """Upstream accepts a -1 guide on a plain stage since 1.6.2, so Desktop refuses it before any GPU work."""
+    from inference.ic_lora_pipeline.ltx_ic_lora_pipeline import LTXIcLoraPipeline
+    from inference.types import ImageConditioningInput as DesktopImage
 
-    with pytest.raises(ValueError, match="outside the planned stitched range"):
-        _still_pipeline()._video_conditionings(ctx, SimpleNamespace(apply_ic_lora=False), {})
+    pipe = LTXIcLoraPipeline.__new__(LTXIcLoraPipeline)
+    pipe._stage_2_ic_lora = False  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(ValueError, match="needs the IC-LoRA on stage 2"):
+        pipe.generate(
+            prompt="p",
+            seed=1,
+            height=512,
+            width=768,
+            num_frames=9,
+            frame_rate=24.0,
+            images=[DesktopImage("look.png", -1, 1.0)],
+            video_conditioning=[("ref.mp4", 1.0)],
+            output_path="out.mp4",
+        )
 
 
 def test_failed_encode_closes_the_video_generator_so_the_reference_is_released(monkeypatch, tmp_path) -> None:
@@ -243,3 +275,29 @@ def test_failed_encode_closes_the_video_generator_so_the_reference_is_released(m
         )
 
     assert state["closed"] is True
+
+
+def test_encode_keeps_fractional_frame_rate(tmp_path) -> None:
+    # Bug caught: a 29.97 fps clip is encoded at 30 fps, so it plays fast and drifts from its audio.
+    # Upstream limits the rate to a denominator of 1000, so 30000/1001 is written as 19001/634.
+    import av
+
+    video = torch.zeros(9, 64, 64, 3)
+    segments = iter([PlaybackSegment(video=video, audio=None)])
+    output = tmp_path / "out.mp4"
+
+    encode_result(
+        InferenceResult(segments=segments, num_frames=9, tiling_config=None),
+        output_path=str(output),
+        num_frames=9,
+        frame_rate=30000 / 1001,
+        mute_audio=True,
+        source_audio_path=None,
+        streamed=True,
+        device=torch.device("cpu"),
+    )
+
+    with av.open(str(output)) as container:
+        rate = container.streams.video[0].average_rate
+    assert rate is not None
+    assert float(rate) == pytest.approx(30000 / 1001, rel=1e-6)

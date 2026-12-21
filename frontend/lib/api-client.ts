@@ -480,7 +480,12 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     getSettings: makeEndpointClient(fetchImpl, '/api/settings', 'get'),
 
-    getPromptEnhancer: makeEndpointClient(fetchImpl, '/api/prompt-enhancer', 'get'),
+    getPromptEnhancer(
+      query?: QueryFor<'/api/prompt-enhancer', 'get'>,
+    ): Promise<EndpointResult<'/api/prompt-enhancer', 'get'>> {
+      const path = `/api/prompt-enhancer${buildQueryString(query as Record<string, unknown>)}`
+      return requestEndpointResult(fetchImpl, '/api/prompt-enhancer', 'get', [] as const, undefined, path)
+    },
 
     listGeminiModels: makeEndpointClient(fetchImpl, '/api/settings/gemini-models', 'get'),
 
@@ -521,6 +526,14 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     enhancePrompt: makeEndpointClient(fetchImpl, '/api/enhance-prompt', 'post', {
       exactErrorStatuses: [404, 409] as const,
+    }),
+
+    enhanceMsrScript: makeEndpointClient(fetchImpl, '/api/msr/enhance-script', 'post', {
+      exactErrorStatuses: [409] as const,
+    }),
+
+    describeMsrReferences: makeEndpointClient(fetchImpl, '/api/msr/describe-references', 'post', {
+      exactErrorStatuses: [409] as const,
     }),
 
     retake: makeEndpointClient(fetchImpl, '/api/retake', 'post'),

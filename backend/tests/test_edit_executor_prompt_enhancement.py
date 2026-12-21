@@ -180,6 +180,9 @@ def _run(
             time.sleep(0.02)
         else:
             raise AssertionError("the queue runner did not finish the generation")
+        # Without this, a job that fails before prepare() shows up only as a missing stub attribute.
+        expected = "failed" if fail_in_gpu_stage else "succeeded"
+        assert loaded.status == expected, f"generation {loaded.status} ({loaded.error_code})"
     finally:
         runner.stop()
     return _Result(executor, text, store, generation.id)

@@ -100,7 +100,7 @@ def _pipeline(monkeypatch, *, real_latents: bool = False, decoder_scale: object 
     return pipe, stage_pixels, latent_scales
 
 
-# ltx-pipelines v1.6.0 DistilledPipeline.__call__.
+# ltx-pipelines v1.6.3 DistilledPipeline.__call__ (unchanged since v1.6.0).
 _DISTILLED_CALL_PARAMS_V1_6 = (
     "self",
     "prompt",
@@ -286,7 +286,8 @@ def test_skip_stage_2_encodes_loaded_stills_at_half_canvas_and_enhances_from_the
     assert (call["height"], call["width"]) == (288, 512)
 
 
-def test_skip_stage_2_rejects_a_still_outside_the_clip(monkeypatch) -> None:
+def test_skip_stage_2_rejects_a_replace_outside_the_clip(monkeypatch) -> None:
+    """Since 1.6.2 a guide may sit outside the clip; a replace still may not."""
     pipe, _, _ = _pipeline(monkeypatch)
     with pytest.raises(ValueError, match="outside the planned stitched range"):
         pipe(
@@ -295,7 +296,7 @@ def test_skip_stage_2_rejects_a_still_outside_the_clip(monkeypatch) -> None:
             height=576,
             width=1024,
             frame_rate=24,
-            images=[ImageConditioningInput.guide("late.png", 9, 1.0)],
+            images=[ImageConditioningInput.replace("late.png", 9, 1.0)],
             num_frames=9,
             tiling_config=None,
             skip_stage_2=True,

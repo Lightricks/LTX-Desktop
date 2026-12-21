@@ -78,6 +78,8 @@ import {
 } from './editor/editor-store'
 import { GenerationErrorDialog } from '../components/GenerationErrorDialog'
 import { SubtitleTrackStyleEditor } from './editor/SubtitleTrackStyleEditor'
+import { useEditorAnalyticsSession } from '../lib/editor-analytics/editor-analytics'
+import { EDITOR_SURFACE } from '../../shared/editor-analytics/contract.ts'
 
 interface VideoEditorProps {
   currentProject: Project
@@ -104,6 +106,8 @@ export function VideoEditor(props: VideoEditorProps) {
 
   const editorStore = editorStoreRef.current
   if (!editorStore) throw new Error('Editor store failed to initialize')
+  useEditorAnalyticsSession(() => editorStore.getState().state.editorModel.timelines
+    .reduce((total, timeline) => total + timeline.clips.length, 0))
 
   return (
     <EditorStoreProvider store={editorStore}>
@@ -145,7 +149,7 @@ function VideoEditorWithStore({
     cancel: regenCancel,
     reset: regenReset,
     canCancel: regenCanCancel,
-  } = useGeneration()
+  } = useGeneration({ analyticsSurface: EDITOR_SURFACE })
 
   const gapGenerationApi = useMemo(() => ({
     generate: regenGenerate,

@@ -27,6 +27,7 @@ import { useExploreRuntime } from "../../runtime/ExploreRuntime";
 
 import styles from "./ImageGenerator.module.scss";
 import { ImageProviderPicker } from "./ImageProviderPicker";
+import { FormOptionControl } from "../../screens/Feature/fields/FormOptionControl";
 import { ImageSizeFields } from "./ImageSizeFields";
 import { imageFailureMessage } from "./imageFailureMessage";
 import {
@@ -35,6 +36,8 @@ import {
   buildTextToImageRequest,
   fittingImageResolution,
   imageSizeForAspect,
+  type ImagePresetId,
+  type ImagePresetOption,
 } from "./imageGeneratorRequest";
 import { imageCreateErrorMessage } from "./imageProviderAvailability";
 import { useImageProviderChoice } from "./useImageProviderChoice";
@@ -45,14 +48,18 @@ export function ImageGenerator({
   initialAspect = "16:9",
   onUseImage,
   useImageLabel = "Use image",
+  presetOptions,
   onCloseModal,
   setShouldPreventDismiss,
 }: {
   initialPrompt?: string;
   initialAspect?: ImageAspect;
   /** When set, a finished image shows this action. The caller decides where the image goes. */
-  onUseImage?: (asset: ExploreAsset) => void;
+  /** The finished image, and the preset it was made with. */
+  onUseImage?: (asset: ExploreAsset, preset: ImagePresetId | undefined) => void;
   useImageLabel?: string;
+  /** What the image is for. The picker shows only for two or more; one is used without a picker. */
+  presetOptions?: readonly ImagePresetOption[];
   onCloseModal?: () => void;
   setShouldPreventDismiss?: (fn: (() => boolean) | undefined) => void;
 }) {
@@ -95,6 +102,9 @@ export function ImageGenerator({
     index: -1,
   });
   const [aspect, setAspect] = useState<ImageAspect>(initialAspect);
+  const [preset, setPreset] = useState<ImagePresetId | undefined>(presetOptions?.[0]?.id);
+  // The preset of the last Generate, which made the image shown.
+  const [outputPreset, setOutputPreset] = useState<ImagePresetId | undefined>(undefined);
   const [resolutionChoice, setResolutionChoice] = useState<ImageResolution>(
     DEFAULT_IMAGE_RESOLUTION,
   );
@@ -109,6 +119,7 @@ export function ImageGenerator({
       setPrompt(entries[index]?.text ?? prompt);
     },
     disabled: inFlight,
+    preset,
   });
 
   const { provider, blockedReason } = providers;
@@ -128,12 +139,14 @@ export function ImageGenerator({
 
   const generate = () => {
     if (!canGenerate || provider === null) return;
+    setOutputPreset(preset);
     start(
       buildTextToImageRequest({
         prompt,
         provenance: resolvePromptProvenance(prompt, history.entries, history.index),
         size: imageSizeForAspect(aspect, resolution),
         provider,
+        preset,
       }),
     );
   };
@@ -141,6 +154,20 @@ export function ImageGenerator({
   return (
     <div className={clsx(styles.container, showPreview && styles.withPreview)}>
       <div className={styles.controls}>
+        {presetOptions && presetOptions.length > 1 ? (
+          <div className={styles.field}>
+            <Text as="span" variant="body" size="md" className={styles.label}>
+              Type
+            </Text>
+            <FormOptionControl
+              options={presetOptions.map((option) => ({ value: option.id, label: option.label }))}
+              value={preset ?? presetOptions[0]!.id}
+              onChange={setPreset}
+              ariaLabel="Image type"
+              forcePicker
+            />
+          </div>
+        ) : null}
         <div className={styles.field}>
           <Text as="span" variant="body" size="md" className={styles.label}>
             Prompt
@@ -278,7 +305,7 @@ export function ImageGenerator({
             hierarchy="secondary"
             size="md"
             label={useImageLabel}
-            onClick={() => onUseImage(output)}
+            onClick={() => onUseImage(output, outputPreset)}
           />
         ) : null}
         <Button

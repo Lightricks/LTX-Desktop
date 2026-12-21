@@ -36,6 +36,8 @@ import ingredientsDiscoverPosterUrl from '@/assets/home/ingredients/discover-pos
 import ingredientsDiscoverPreviewUrl from '@/assets/home/ingredients/discover-preview.mp4'
 import motionTrackDiscoverPosterUrl from '@/assets/home/motion-track/discover-poster.webp'
 import motionTrackDiscoverPreviewUrl from '@/assets/home/motion-track/discover-preview.mp4'
+import msrDiscoverPosterUrl from '@/assets/home/multi-subject-reference/discover-poster.webp'
+import msrDiscoverPreviewUrl from '@/assets/home/multi-subject-reference/discover-preview.mp4'
 import videoGuideDiscoverPosterUrl from '@/assets/home/video-guide/discover-poster.webp'
 import videoGuideDiscoverPreviewUrl from '@/assets/home/video-guide/discover-preview.mp4'
 import refineDetailsDiscoverPosterUrl from '@/assets/home/refine-details/discover-poster.webp'
@@ -181,6 +183,11 @@ export const HOME_FEATURE_MEDIA: Record<GalleryHomeFeatureId, HomeFeatureMedia> 
   'video-guide': {
     previewUrl: videoGuideDiscoverPreviewUrl,
     posterUrl: videoGuideDiscoverPosterUrl,
+  },
+  // A trim of the authors' Validation-V2 sample 07 (Apache-2.0, LiconStudio).
+  'multi-subject-reference': {
+    previewUrl: msrDiscoverPreviewUrl,
+    posterUrl: msrDiscoverPosterUrl,
   },
   ...({
     'cozy-felt': {

@@ -41,6 +41,12 @@ export type FeatureKeyframe = {
   strength: number;
 };
 
+/** One subject slot of a multi-subject form: its image, and an optional voice clip. */
+export type SubjectReference = {
+  image: AssetRef | null;
+  audio: AssetRef | null;
+};
+
 export type FeatureFieldKind =
   | "textarea"
   | "options"
@@ -50,7 +56,9 @@ export type FeatureFieldKind =
   | "slider"
   | "audio-asset"
   | "video-asset"
-  | "motion-path";
+  | "motion-path"
+  | "subject-references"
+  | "hidden";
 
 export type FeatureFieldSpec =
   | { kind: "textarea"; value?: never }
@@ -62,7 +70,10 @@ export type FeatureFieldSpec =
   | { kind: "audio-asset"; value: AssetRef | null }
   | { kind: "video-asset"; value: AssetRef | null }
   /** The tracks of a path field. The list is empty until the user draws one. */
-  | { kind: "motion-path"; value: MotionPath[] };
+  | { kind: "motion-path"; value: MotionPath[] }
+  | { kind: "subject-references"; value: SubjectReference[] }
+  /** A value the form keeps with no field of its own, such as each subject's role. */
+  | { kind: "hidden"; value: unknown };
 
 export type FeatureFieldSchema = Record<string, FeatureFieldSpec>;
 
@@ -114,6 +125,9 @@ export type VideoAssetFieldKey<TSchema extends FeatureFieldSchema> =
 export type MotionPathFieldKey<TSchema extends FeatureFieldSchema> =
   FieldKeyOfKind<TSchema, "motion-path">;
 
+export type SubjectReferencesFieldKey<TSchema extends FeatureFieldSchema> =
+  FieldKeyOfKind<TSchema, "subject-references">;
+
 type FeatureFieldBase<TKey extends string> = {
   id: string;
   label: string;
@@ -122,13 +136,17 @@ type FeatureFieldBase<TKey extends string> = {
   tooltip?: string;
 };
 
+/** One titled paragraph of a field's info tip. A pinned tip is always shown under the label. */
+export type FeatureHelpTip = { title: string; text: string; pinned?: boolean };
+
 export type TextareaFieldDefForKey<
   TSchema extends FeatureFieldSchema,
   TKey extends TextareaFieldKey<TSchema>,
 > = FeatureFieldBase<TKey> & {
   kind: "textarea";
   placeholder?: string;
-  helpText?: string;
+  /** The info tip beside the label. A list shows as titled paragraphs in a wider tip. */
+  helpText?: string | readonly FeatureHelpTip[];
   disabledReason?: string | null;
   compact?: boolean;
 };
@@ -275,6 +293,24 @@ export type MotionPathFieldDef<TSchema extends FeatureFieldSchema> = {
   [TKey in MotionPathFieldKey<TSchema>]: MotionPathFieldDefForKey<TSchema, TKey>;
 }[MotionPathFieldKey<TSchema>];
 
+export type SubjectReferencesFieldDefForKey<
+  TSchema extends FeatureFieldSchema,
+  TKey extends SubjectReferencesFieldKey<TSchema>,
+> = FeatureFieldBase<TKey> & {
+  kind: "subject-references";
+  /** One line under the label. */
+  hint?: string;
+  /** A standing note about the voice clips, such as why the run ignores them. */
+  notice?: string;
+};
+
+export type SubjectReferencesFieldDef<TSchema extends FeatureFieldSchema> = {
+  [TKey in SubjectReferencesFieldKey<TSchema>]: SubjectReferencesFieldDefForKey<
+    TSchema,
+    TKey
+  >;
+}[SubjectReferencesFieldKey<TSchema>];
+
 export type FeatureFormField<TSchema extends FeatureFieldSchema> =
   | TextareaFieldDef<TSchema>
   | OptionsFieldDef<TSchema>
@@ -284,7 +320,8 @@ export type FeatureFormField<TSchema extends FeatureFieldSchema> =
   | SliderFieldDef<TSchema>
   | AudioAssetFieldDef<TSchema>
   | VideoAssetFieldDef<TSchema>
-  | MotionPathFieldDef<TSchema>;
+  | MotionPathFieldDef<TSchema>
+  | SubjectReferencesFieldDef<TSchema>;
 
 /**
  * The fields the Advanced section renders. Every one is an options field whose first option is
@@ -398,6 +435,15 @@ export function createFeatureFieldChange<
 }): FeatureFieldChange<TSchema>;
 export function createFeatureFieldChange<
   TSchema extends FeatureFieldSchema,
+  TKey extends SubjectReferencesFieldKey<TSchema>,
+>(change: {
+  kind: "subject-references";
+  fieldId: string;
+  dataKey: TKey;
+  value: SubjectReference[];
+}): FeatureFieldChange<TSchema>;
+export function createFeatureFieldChange<
+  TSchema extends FeatureFieldSchema,
   TKey extends keyof TSchema & string,
 >(change: {
   kind: TSchema[TKey]["kind"];
@@ -495,6 +541,13 @@ export function readMotionPathFieldValue<
   TKey extends MotionPathFieldKey<TSchema>,
 >(values: FeatureValues<TSchema>, dataKey: TKey): MotionPath[] {
   return readConstrainedFieldValue<TSchema, TKey, MotionPath[]>(values, dataKey);
+}
+
+export function readSubjectReferencesFieldValue<
+  TSchema extends FeatureFieldSchema,
+  TKey extends SubjectReferencesFieldKey<TSchema>,
+>(values: FeatureValues<TSchema>, dataKey: TKey): SubjectReference[] {
+  return readConstrainedFieldValue<TSchema, TKey, SubjectReference[]>(values, dataKey);
 }
 
 export function applyFeatureFieldChange<TSchema extends FeatureFieldSchema>(

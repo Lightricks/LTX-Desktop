@@ -9,13 +9,13 @@ import {
 import { toDurableAssetRef, type AssetRef } from "../screens/Feature/types";
 import { useExploreRuntime, type ExploreRuntime } from "../runtime/ExploreRuntime";
 import type { PackagedExploreSeedId } from "../assets/packaged-explore-assets";
-import { assetQueryKeys, isImageAsset, isVideoAsset } from "./assetQueryKeys";
+import { assetQueryKeys, isAudioAsset, isImageAsset, isVideoAsset } from "./assetQueryKeys";
 import { PACKAGED_SEED_CACHE } from "./packagedSeed.ts";
 
 type PackagedSeedOptions = {
   enabled?: boolean;
   revision?: number;
-  media: "video" | "image";
+  media: "video" | "image" | "audio";
 };
 
 function packagedSeedQuery(
@@ -35,6 +35,9 @@ function packagedSeedQuery(
       }
       if (media === "image" && !isImageAsset(asset)) {
         throw new Error(`${id} seed must be an image`);
+      }
+      if (media === "audio" && !isAudioAsset(asset)) {
+        throw new Error(`${id} seed must be audio`);
       }
       queryClient.setQueryData(assetQueryKeys.detail(asset.id), asset);
       return toDurableAssetRef(asset);

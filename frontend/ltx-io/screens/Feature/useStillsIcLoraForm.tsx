@@ -14,6 +14,8 @@ import { useFeatureFormStore } from "../../stores/featureFormStore";
 import { IC_LORA_RECIPE_EXAMPLE_MEDIA } from "./icLoraRecipeExampleMedia";
 import { ExampleEmptyMedia } from "./results/ExampleEmptyMedia";
 
+const NO_SEEDS: readonly PackagedExploreSeedId[] = [];
+
 /**
  * What an IC-LoRA form needs when its input is packaged stills (a sheet, a track): the model
  * specs, the catalog entry, the stills that fill an empty form, and the example media.
@@ -22,17 +24,21 @@ export function useStillsIcLoraForm({
   recipeId,
   catalogId,
   seedIds,
+  audioSeedIds = NO_SEEDS,
   readSeeded,
 }: {
   recipeId: IcLoraRecipeId;
   catalogId: string;
   /** The packaged stills that fill an empty form, in order. */
   seedIds: readonly PackagedExploreSeedId[];
+  /** The packaged audio clips that fill an empty form with the stills, in order. */
+  audioSeedIds?: readonly PackagedExploreSeedId[];
   /** Non-null when a saved generation spec holds the inputs the stills would fill. */
   readSeeded: (spec: unknown) => unknown;
 }) {
   const { api } = useExploreRuntime();
-  const { icLoras } = useIcLoras(true, api);
+  // Only the list. CatalogInstallPreflight tracks the download, and the phone has no such route.
+  const { icLoras } = useIcLoras(true, api, { trackDownloads: false });
   const specsQuery = useVideoGenerationModelSpecs();
   const supportedModels = icLoras.find((entry) => entry.ic_lora.id === catalogId)?.ic_lora
     .supported_models;
@@ -51,12 +57,17 @@ export function useStillsIcLoraForm({
     enabled: seedPlan !== "wait",
     media: "image",
   });
+  const audioSeedQuery = usePackagedSeedAssets(audioSeedIds, {
+    enabled: seedPlan !== "wait",
+    media: "audio",
+  });
   const contextReady =
     specsQuery.isSuccess &&
-    (seedPlan === "skip" || (seedPlan === "ingest" && seedQuery.isSuccess));
+    (seedPlan === "skip" ||
+      (seedPlan === "ingest" && seedQuery.isSuccess && audioSeedQuery.isSuccess));
   const resourceError =
     specsQuery.error ??
-    (seedPlan === "ingest" ? seedQuery.error : null) ??
+    (seedPlan === "ingest" ? (seedQuery.error ?? audioSeedQuery.error) : null) ??
     (hasStoredValues ? null : generationsQuery.error);
   const ExampleEmpty = useMemo(() => {
     const media = IC_LORA_RECIPE_EXAMPLE_MEDIA[recipeId];
@@ -68,6 +79,7 @@ export function useStillsIcLoraForm({
     specs: specsQuery.data,
     supportedModels,
     seed: seedQuery.data,
+    audioSeed: audioSeedQuery.data,
     createGeneration,
     contextReady,
     resourceError,

@@ -45,6 +45,7 @@ LoRAs steer **local** video generation toward a specific style, motion, or effec
 
 - **LoRAs** apply a style or camera motion to text-to-video and image-to-video. Examples: Cozy Felt, Claymation, Fantasy Painterly, Paper Cut-Out, Cinemagraph, Jib Up, Jib Down, Dolly In, Dolly Out, Drone Flythrough, OpenWheel T-Cam, Transition, VBVR.
 - **IC-LoRAs** (in-context LoRAs) transform a source video. Examples: Day to Night, Layout to Render, Restore, Deblur, Colorization, Clean Plate, Decompression, Water Simulation.
+- **Multiple Subject Reference** (community, by Licon Studio, LTX-2.5 only) puts up to four subjects from images into one clip. An optional scene image sets the place. Any two subjects can speak with their own voice clip (the first 5 seconds are used). Write one description for each image ("Image 1: ...") and a script. A `|` splits the script into parts that play one after another; this needs the local text encoder.
 
 Each LoRA is a tool of its own in the feature gallery and in quick search. Choose it, and the app downloads it the first time you generate. Each LoRA runs on the checkpoint it was trained for. Entries authored by **LTX** are official. Community entries show a disclaimer that LTX does not endorse them or take responsibility for them. Every entry links to its Hugging Face page, and some are gated.
 

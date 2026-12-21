@@ -1,5 +1,6 @@
 import endedDetailKeys from '../shared/analytics-ended-details.json' with { type: 'json' }
 import generationDetailKeys from '../shared/generation-detail-keys.json' with { type: 'json' }
+import { EDITOR_EVENT_NAMES, type EditorEventName } from '../shared/editor-analytics/contract.ts'
 
 export const ANALYTICS_SUBJECT = 'ltxdesktop_app_event'
 
@@ -9,7 +10,14 @@ export const ANALYTICS_EVENT_NAMES = [
   'generate_ended',
 ] as const
 
-export type AnalyticsEventName = (typeof ANALYTICS_EVENT_NAMES)[number]
+export type GenerationAnalyticsEventName = Exclude<(typeof ANALYTICS_EVENT_NAMES)[number], 'launched'>
+
+/** Editor event names and their details live in shared/editor-analytics/contract.ts. */
+export type AnalyticsEventName = (typeof ANALYTICS_EVENT_NAMES)[number] | EditorEventName
+
+function isEditorEventName(name: AnalyticsEventName): name is EditorEventName {
+  return (EDITOR_EVENT_NAMES as readonly string[]).includes(name)
+}
 
 /** Keys the backend may forward. Hardware keys are applied by the sender. Single source of truth: shared/generation-detail-keys.json. */
 export const GENERATION_DETAIL_KEYS: readonly string[] = generationDetailKeys
@@ -93,6 +101,8 @@ export function mergeAnalyticsDetails(
   hardware: AnalyticsHardware,
   eventName: AnalyticsEventName = 'launched',
 ): Record<string, unknown> {
+  // The trackEditorEvent IPC schema, or the typed export handler, already fixed these keys.
+  if (isEditorEventName(eventName)) return { ...callerDetails }
   const merged: Record<string, unknown> = {}
   if (callerDetails) {
     for (const [key, value] of Object.entries(callerDetails)) {

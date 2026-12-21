@@ -64,5 +64,10 @@
     "id": "video-guide",
     "catalogId": "video-guide",
     "kind": "video"
+  },
+  {
+    "id": "multi-subject-reference",
+    "catalogId": "multi-subject-reference",
+    "kind": "msr"
   }
 ]

@@ -115,7 +115,7 @@ from inference.interrupt import GenerationCancelledError, is_cancel_exception
 from services.interfaces import GpuInfo, LTXAPIClient
 from services.ltx_api_client.ltx_api_client import LTXAPIClientError
 from services.ltx_api_client.ltx_api_errors import map_ltx_api_client_error, missing_ltx_api_key_error
-from inference.patches import diffusion_stage_cache
+from inference import transformer_residency
 from state.app_state_types import AppState
 from state.app_settings import resolved_use_conv_vae, should_video_generate_with_ltx_api
 
@@ -471,7 +471,7 @@ class VideoGenerationHandler(StateHandlerBase):
             # runner does this pre-execute, and start_generation evicts only
             # after the sample. Best-effort, like the runner's.
             try:
-                diffusion_stage_cache.evict()
+                transformer_residency.evict()
             except Exception:
                 logger.warning(
                     "Direct generate reclaim before sample failed; continuing",

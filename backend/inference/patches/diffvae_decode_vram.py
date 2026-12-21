@@ -1,7 +1,7 @@
 """Free denoise weights before DiffVAE decode so 32 GB CUDA can finish.
 
 Full-resident 2.5 keeps the ~23 GiB fp8 transformer on GPU through decode
-(``diffusion_stage_cache`` holds it; even without the cache, CUDA reserved
+(``transformer_residency`` holds it; even without residency, CUDA reserved
 memory stays at device capacity). DiffVAE then builds on ``free=0`` and
 neighborhood attention never returns — 32 GB Windows hung past 6 minutes.
 
@@ -51,7 +51,7 @@ from ltx_pipelines.utils.blocks import VideoDecoder
 from ltx_pipelines.utils.helpers import cleanup_memory, tiling_config_for_vae
 
 from inference.common import is_decode_tile_shortage
-from inference.patches import diffusion_stage_cache
+from inference import transformer_residency
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ def _decoder_label(decoder: Any) -> str:
 
 
 def _release_denoise_weights(decoder: Any) -> None:
-    diffusion_stage_cache.evict()
+    transformer_residency.evict()
     cleanup_memory()
     logger.info("Freed resident transformer before %s decode", _decoder_label(decoder))
 

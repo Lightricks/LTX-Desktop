@@ -411,3 +411,84 @@ def test_status_defaults_to_fal_when_the_machine_cannot_run_locally(
         "localBlocker": "LOCAL_GENERATION_UNSUPPORTED",
         "falBlocker": None,
     }
+
+
+# --- Image presets: the preset steers the rewrite and adds its layout sentence ---
+
+
+def test_a_preset_rewrites_with_its_own_system_prompt_and_adds_its_layout_sentence(
+    client, test_state, fake_services, create_fake_model_files
+) -> None:
+    from services.prompt_enhancement.image_presets import IMAGE_PRESETS
+
+    _use_fal(test_state, fake_services)
+    _enable_enhancer(test_state, create_fake_model_files, fake_services)
+
+    created = _create(client, provider="fal", prompt="a grandpa", preset="msr-character").json()
+    _await_status(client, created["id"], "succeeded")
+
+    call = fake_services.prompt_enhancer_pipeline.enhance_t2v_calls[0]
+    assert "character reference sheet" in call["system_prompt"].lower()
+    assert _fal_prompt(fake_services) == (
+        "a richly detailed red fox " + IMAGE_PRESETS["msr-character"].scaffold
+    )
+
+
+def test_a_preset_rewrites_even_when_auto_enhance_is_off(
+    client, test_state, fake_services, create_fake_model_files
+) -> None:
+    # The preset is an explicit request for its kind of image, so the Explore setting does not gate it.
+    _use_fal(test_state, fake_services)
+    _enable_enhancer(test_state, create_fake_model_files, fake_services)
+    test_state.state.app_settings.explore_auto_enhance_prompts = False
+
+    created = _create(client, provider="fal", preset="msr-background").json()
+    _await_status(client, created["id"], "succeeded")
+
+    assert len(fake_services.prompt_enhancer_pipeline.enhance_t2v_calls) == 1
+    assert "empty place" in fake_services.prompt_enhancer_pipeline.enhance_t2v_calls[0]["system_prompt"]
+
+
+def test_a_preset_never_takes_the_fal_expansion_and_still_gets_its_layout_sentence(
+    client, test_state, fake_services
+) -> None:
+    # Bug caught: fal expansion invents a scene around a reference image, and nothing else adds the layout.
+    from services.prompt_enhancement.image_presets import IMAGE_PRESETS
+
+    _use_fal(test_state, fake_services)  # no enhancer is available
+
+    created = _create(client, provider="fal", preset="msr-object").json()
+    _await_status(client, created["id"], "succeeded")
+
+    assert _fal_expansion(fake_services) is False
+    assert _fal_prompt(fake_services) == "a red fox " + IMAGE_PRESETS["msr-object"].scaffold
+
+
+def test_a_prompt_enhanced_by_hand_keeps_its_text_and_still_gets_the_layout_sentence(
+    client, test_state, fake_services, create_fake_model_files
+) -> None:
+    from services.prompt_enhancement.image_presets import IMAGE_PRESETS
+
+    _use_fal(test_state, fake_services)
+    _enable_enhancer(test_state, create_fake_model_files, fake_services)
+
+    created = _create(
+        client, provider="fal", promptProvenance="enhanced", preset="msr-clothing"
+    ).json()
+    _await_status(client, created["id"], "succeeded")
+
+    assert fake_services.prompt_enhancer_pipeline.enhance_t2v_calls == []
+    assert _fal_prompt(fake_services) == "a red fox " + IMAGE_PRESETS["msr-clothing"].scaffold
+
+
+def test_an_unknown_preset_is_refused(client) -> None:
+    assert _create(client, provider="fal", preset="not-a-preset").status_code == 422
+
+
+def test_a_preset_system_prompt_names_no_art_style_the_model_could_copy() -> None:
+    """Local Gemma copied an example style into every prompt, so photo people came out 3D."""
+    from services.prompt_enhancement.image_presets import IMAGE_PRESETS, build_image_preset_system_prompt
+
+    for preset in IMAGE_PRESETS:
+        system_prompt = build_image_preset_system_prompt(preset).lower()
+        assert "3d" not in system_prompt and "painterly" not in system_prompt, preset
