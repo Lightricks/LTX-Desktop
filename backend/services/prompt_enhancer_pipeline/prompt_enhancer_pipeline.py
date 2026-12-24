@@ -10,10 +10,8 @@ from services.prompt_enhancement.i2v_frames import KeyframeStill, SceneFrame, Vi
 
 
 @runtime_checkable
-class PromptEnhancerPipeline(Protocol):
-    @staticmethod
-    def create(gemma_root: str, device: str) -> "PromptEnhancerPipeline":
-        ...
+class LocalPromptEnhancer(Protocol):
+    """A local enhancer that is ready to use: Gemma once created, or Qwen."""
 
     def loaded(self) -> AbstractContextManager[None]:
         """Keep the model loaded for every enhance call inside the block."""
@@ -57,4 +55,11 @@ class PromptEnhancerPipeline(Protocol):
         role: VideoRole,
         negative_prompt: str = "",
     ) -> str:
+        ...
+
+
+@runtime_checkable
+class PromptEnhancerPipeline(LocalPromptEnhancer, Protocol):
+    @staticmethod
+    def create(gemma_root: str, device: str) -> "PromptEnhancerPipeline":
         ...

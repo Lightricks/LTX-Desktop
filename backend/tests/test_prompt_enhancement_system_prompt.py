@@ -80,9 +80,17 @@ def test_block_includes_summary_and_prompting_excludes_tips_and_input():
     block = render_catalog_item_block(lora)
     assert "Does the thing." in block
     assert "Say the thing." in block
-    assert "Example: the thing." in block
+    # The example goes with the other examples, under the label that says not to copy its subject.
+    assert block.index("Example prompts") < block.index("- the thing.")
     assert "Strength 1.0." not in block
     assert "An image." not in block
+
+
+def test_block_lists_a_prompting_example_line_as_an_example_not_an_instruction():
+    lora = _lora(instructions=[InstructionSection(kind="prompting", title="Prompt", body="Example: a fox")])
+    block = render_catalog_item_block(lora)
+    assert "Example:" not in block
+    assert block.index("Example prompts") < block.index("- a fox")
 
 
 def test_block_includes_trigger_instruction_first_token():
@@ -180,6 +188,17 @@ def test_fill_prompt_template_does_not_double_the_period_after_a_value_that_ends
     )
     result = fill_prompt_template(spec, {"panels": "a dog; a ball.", "action": "the dog runs.."})
     assert result == "Reference sheet: a dog; a ball. Generated video: the dog runs."
+
+
+def test_template_fill_system_prompt_shows_the_template():
+    template = "Reference shows {reference}. ADD WATER {result}."
+    item = _lora(
+        prompt_template=PromptTemplateSpec(
+            template=template,
+            placeholders={"reference": PromptTemplatePlaceholder(), "result": PromptTemplatePlaceholder()},
+        )
+    )
+    assert template in build_template_fill_system_prompt(item)
 
 
 def test_fill_prompt_template_degenerate_no_placeholders():

@@ -613,7 +613,7 @@ export function createIcLoraMsrDefinition(
           id: "subjects",
           label: "Subjects",
           dataKey: "subjects",
-          hint: "Subject N is Image N in the script. Under each image, pick Character or Object. For clothing, write \"Image 1 wearing Image 3\" in the script.",
+          hint: "Subject N is Image N in the script; type @ there to add it. Under each image, pick Character or Object. For clothing, write \"Image 1 wearing Image 3\" in the script.",
           ...(msrVoicesIgnored(values) && audioReferenceCount(values.subjects) > 0
             ? { notice: "Voice clips are ignored when Audio is Off." }
             : {}),
@@ -633,7 +633,7 @@ export function createIcLoraMsrDefinition(
           helpText: [
             {
               title: "Image numbers",
-              text: "Call subjects and the scene by image number. Anything else in plain words.",
+              text: "Call subjects and the scene by image number: type @ or click an image above the script. Anything else in plain words.",
               pinned: true,
             },
             {

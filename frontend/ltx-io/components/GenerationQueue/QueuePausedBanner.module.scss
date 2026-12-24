@@ -1,0 +1,41 @@
+.banner {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 4px var(--spacing-lg) calc(4px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--semantic-bg-separator-primary);
+  background: color-mix(
+    in srgb,
+    var(--semantic-fg-warning-primary-enabled) 12%,
+    var(--semantic-bg-primary)
+  );
+  color: var(--semantic-fg-primary);
+}
+
+.message {
+  display: flex;
+  min-width: 0;
+}
+
+.icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--semantic-fg-warning-primary-enabled);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

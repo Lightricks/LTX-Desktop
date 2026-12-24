@@ -15,6 +15,14 @@ from services.records import GenerationRecord, QueueGenerationRecord, Unavailabl
 FINISHED_TRAY_LIMIT = 20
 
 
+def _without_output(entry: QueueGenerationRecord, asset_id: str) -> QueueGenerationRecord:
+    outputs = tuple(asset for asset in entry.generation.outputs if asset.id != asset_id)
+    if len(outputs) == len(entry.generation.outputs):
+        return entry
+    generation = entry.generation.model_copy(update={"outputs": outputs})
+    return entry.model_copy(update={"generation": generation})
+
+
 class FinishedTray:
     def __init__(self) -> None:
         self._lock = Lock()
@@ -135,6 +143,11 @@ class FinishedTray:
             ]
             self._seen.discard(generation_id)
             self._dismissed.add(generation_id)
+
+    def drop_output(self, asset_id: str) -> None:
+        """Remove a deleted asset from its Done row, so the row shows no broken thumbnail."""
+        with self._lock:
+            self._done = [_without_output(entry, asset_id) for entry in self._done]
 
     def _release_live(self, live_ids: set[str]) -> None:
         self._dismissed.difference_update(live_ids)

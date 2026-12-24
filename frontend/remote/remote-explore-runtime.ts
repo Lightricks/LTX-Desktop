@@ -22,7 +22,7 @@ const REMOTE_ENHANCE_PROVIDER_KEY = "ltx-remote-enhance-provider";
 export function readRemoteEnhanceProviderPreference(): EnhanceProvider | null {
   try {
     const value = globalThis.localStorage.getItem(REMOTE_ENHANCE_PROVIDER_KEY);
-    return value === "local" || value === "api" ? value : null;
+    return value === "local" || value === "qwen" || value === "api" ? value : null;
   } catch {
     return null;
   }

@@ -135,6 +135,9 @@ class AppSettings(SettingsBaseModel):
     # without writing that default back here. Only an explicit user pick (not an automatic
     # fallback when the preferred provider is temporarily unavailable) ever sets this.
     prompt_enhancer_provider_preference: Literal["local", "api"] | None = None
+    # Which local enhancer "local" means when both are downloaded: Gemma, or the assistant's Qwen.
+    # A missing Qwen falls back to Gemma, so this never blocks Enhance.
+    local_prompt_enhancer: Literal["gemma", "qwen"] = "gemma"
     gemini_api_key: str = ""
     # Empty string means "use DEFAULT_GEMINI_MODEL at generate time" — unlike API keys, an
     # empty patch is persisted so the user can reset to the default without a tombstone value.
@@ -258,6 +261,7 @@ class SettingsResponse(SettingsBaseModel):
     explore_auto_enhance_prompts: bool = True
     advanced_controls: bool = False
     prompt_enhancer_provider_preference: Literal["local", "api"] | None = None
+    local_prompt_enhancer: Literal["gemma", "qwen"] = "gemma"
     has_gemini_api_key: bool = False
     gemini_model: str = ""
     assistant_provider: AssistantProviderName = "gemini"

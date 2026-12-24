@@ -5,6 +5,11 @@
   z-index: var(--z-sticky);
   pointer-events: none;
 
+  // The paused-queue strip is the last row of the window. Sit above it, not on its text.
+  :global(body:has([data-queue-paused-banner])) & {
+    bottom: calc(40px + var(--spacing-xl));
+  }
+
   > * {
     pointer-events: auto;
   }

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from threading import Lock, RLock
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from _routes._errors import HTTPError
 from api_types import (
@@ -27,6 +27,7 @@ from api_types import (
     LTXLocalModelId,
     LTXVideoGenAspectRatio,
     LTXVideoGenResolution,
+    EnhanceProvider,
     PromptEnhancerStatusResponse,
     PromptProvenance,
 )
@@ -50,13 +51,18 @@ from runtime_config.offerings import resolve_offering_local_model_id
 from server_utils.media_validation import normalize_optional_path, validate_image_file
 from services.analytics import resolution_for_provenance as shared_resolution_for_provenance
 from services.analytics import prompt_provenance_label as shared_prompt_provenance_label
+from services.analytics import LocalEnhancerName, prompt_enhancer_details
+from services.interfaces import JSONValue
 from services.features.ic_lora_recipes import ic_lora_skips_prompt_enhancement
 from services.features.image.prompt_rewrite import ImagePromptRewrite
 from services.features.video.job_common import UNNAMED_RECIPE, denoise_canvas_for
 from services.features.video.reference_sheet import ensure_reference_sheet
 from services.gemini_text_client import resolve_gemini_model
 from inference.interrupt import is_cancel_exception
-from services.interfaces import PromptEnhancerPipeline
+from services.assistant_models import LocalAssistantModels
+from services.interfaces import LocalPromptEnhancer, PromptEnhancerPipeline
+from services.llama_runtime import AssistantModelError
+from services.prompt_enhancer_pipeline.qwen_prompt_enhancer_pipeline import QWEN_ENHANCE_MODEL
 from services.lora_catalog import LoraCatalogProvider
 from services.prompt_enhancement import (
     LoraPromptGuidance,
@@ -71,14 +77,17 @@ from services.prompt_enhancement import (
 )
 from services.prompt_enhancement.msr_script import (
     assemble_framed_script,
-    assemble_shot_list,
+    assemble_full_shots,
+    build_msr_full_shots_system_prompt,
     build_msr_script_system_prompt,
     framings_by_shot,
     keep_wearing,
+    msr_full_shots_request,
     msr_script_request,
+    parse_full_shots,
     parse_shot_lines,
+    full_shots_reply_start,
     script_reply_start,
-    shot_list,
 )
 from services.prompt_enhancement.msr_descriptions import origin_note, origin_role, parse_fill_reply
 from services.prompt_enhancement.resolve_enhance_assets import MsrReferences
@@ -111,6 +120,16 @@ if TYPE_CHECKING:
 # _automatic_enhancement_seed().
 _MAX_ENHANCE_SEED = 2147483647
 
+# What a local call runs on: a Gemma checkpoint folder, or the Qwen enhancer itself.
+LocalSource = str | LocalPromptEnhancer
+
+
+def local_enhancer_name(source: LocalSource | None) -> LocalEnhancerName | None:
+    """The analytics name of a local source: a checkpoint folder is Gemma, else Qwen."""
+    if source is None:
+        return None
+    return "gemma" if isinstance(source, str) else "qwen"
+
 
 def _always_leased() -> AbstractContextManager[bool]:
     return nullcontext(True)
@@ -131,6 +150,8 @@ class PromptEnhancementHandler(StateHandlerBase):
         lora_catalog_provider: LoraCatalogProvider,
         prompt_enhancer_pipeline_class: type[PromptEnhancerPipeline],
         gemini_pipeline: GeminiPromptEnhancerPipeline,
+        qwen_enhancer: LocalPromptEnhancer,
+        assistant_models: LocalAssistantModels,
         config: RuntimeConfig,
     ) -> None:
         super().__init__(state, lock, config)
@@ -140,6 +161,8 @@ class PromptEnhancementHandler(StateHandlerBase):
         self._lora_catalog_provider = lora_catalog_provider
         self._prompt_enhancer_pipeline_class = prompt_enhancer_pipeline_class
         self._gemini_pipeline = gemini_pipeline
+        self._qwen_enhancer = qwen_enhancer
+        self._assistant_models = assistant_models
         # One Gemini enhance at a time, manual or automatic, as the generation gate allowed.
         # It bounds the API cost of a Remote client that sends many requests. A manual
         # request that finds it taken gets a 409. An automatic rewrite waits for it.
@@ -161,23 +184,25 @@ class PromptEnhancementHandler(StateHandlerBase):
         local_downloaded = (
             self._text_handler.resolve_prompt_enhancer_root_if_downloaded() is not None
         )
-        has_local = local_downloaded and not self.config.force_api_generations
+        has_gemma = local_downloaded and not self.config.force_api_generations
+        has_qwen = self._qwen_available()
+        has_local = has_gemma or has_qwen
+        # "local" in the preference is the local enhancer the setting picks, if it is there.
+        local: EnhanceProvider = (
+            "qwen" if has_qwen and (settings.local_prompt_enhancer == "qwen" or not has_gemma) else "local"
+        )
         if prefer_gemini:
-            default_provider: Literal["local", "api"] = (
-                "api" if has_gemini else "local" if has_local else "api"
+            default_provider: EnhanceProvider = (
+                "api" if has_gemini else local if has_local else "api"
             )
         else:
-            preference = settings.prompt_enhancer_provider_preference
-            if preference == "api":
-                preferred: Literal["local", "api"] = "api"
-            elif preference == "local" and has_local:
-                preferred = "local"
-            elif has_local:
-                preferred = "local"
-            else:
-                preferred = "api"
+            preferred: EnhanceProvider = (
+                "api"
+                if settings.prompt_enhancer_provider_preference == "api" or not has_local
+                else local
+            )
             default_provider = (
-                "local"
+                local
                 if preferred == "api" and not has_gemini and has_local
                 else preferred
             )
@@ -193,9 +218,10 @@ class PromptEnhancementHandler(StateHandlerBase):
         return PromptEnhancerStatusResponse(
             exploreAutoEnhancePrompts=settings.explore_auto_enhance_prompts,
             hasGeminiApiKey=has_gemini,
-            localEnhancementSupported=has_local,
+            localEnhancementSupported=has_gemma,
+            qwenEnhancementSupported=has_qwen,
             defaultProvider=default_provider,
-            canToggleProvider=has_local and has_gemini,
+            canToggleProvider=has_gemma + has_qwen + has_gemini >= 2,
             showManualEnhance=not settings.explore_auto_enhance_prompts,
             nagUnavailableReason=base_reason,
             nagUnavailableReasonByFeature=reason_by_feature,
@@ -220,7 +246,7 @@ class PromptEnhancementHandler(StateHandlerBase):
 
     def enhance(self, req: EnhancePromptRequest) -> EnhancePromptResponse:
         return self._run_on_provider(
-            req.provider, lambda gemma_root: self._resolve_and_enhance(req, gemma_root)
+            req.provider, lambda local_source: self._resolve_and_enhance(req, local_source)
         )
 
     def describe_msr_references(
@@ -254,15 +280,15 @@ class PromptEnhancementHandler(StateHandlerBase):
             else "Write the line for Image 1, then the Style line."
         ) + "".join(origin_note(number, origin) for number, origin in enumerate(origins, start=1))
 
-        def work(gemma_root: str | None) -> str:
-            with self._held_local_enhancer(gemma_root) as local:
+        def work(local_source: LocalSource | None) -> str:
+            with self._held_local_enhancer(local_source) as local:
                 reply = self._call_video_rewrite(
                     note,
                     frames,
                     build_msr_descriptions_system_prompt(),
                     role="references",
                     provider=req.provider,
-                    gemma_root=gemma_root,
+                    local_source=local_source,
                     seed=self._random_seed(),
                     pipeline=local,
                 )
@@ -280,76 +306,95 @@ class PromptEnhancementHandler(StateHandlerBase):
             roles=[origin_role(origin) for origin in origins[: len(subject_paths)]],
         )
 
+    def _ask_msr_script(
+        self,
+        provider: EnhanceProvider,
+        local_source: LocalSource | None,
+        system: str,
+        user_text: str,
+        reply_start: str,
+    ) -> str:
+        """One script request to Gemini or the local enhancer."""
+        if provider == "api":
+            settings = self.state.app_settings
+            return self._gemini_pipeline.enhance_t2v(
+                user_text,
+                system,
+                self._random_seed(),
+                api_key=settings.gemini_api_key.strip(),
+                model=resolve_gemini_model(settings.gemini_model),
+                max_output_tokens=_MSR_SCRIPT_MAX_TOKENS,
+            )
+        with self._held_local_enhancer(local_source) as local:
+            assert local is not None
+            return local.enhance_t2v(
+                user_text,
+                system,
+                self._random_seed(),
+                max_output_tokens=_MSR_SCRIPT_MAX_TOKENS,
+                block_repeats=False,
+                reply_start=reply_start,
+            )
+
     def enhance_msr_script(self, req: EnhanceMsrScriptRequest) -> EnhanceMsrScriptResponse:
-        """Enhance the script of a Multiple Subject Reference run, text only, in one model call.
+        """Enhance the script of a Multiple Subject Reference run, text only.
 
-        The model answers '<n>. <framing> | <action>' lines. A script with shots keeps the user's
-        words and takes only the framings. A one-line idea becomes the listed shots. The script
-        is assembled in code from the reply.
+        A one-line idea is written as full shots in the style of the LoRA authors' prompts; when
+        that reply breaks a rule, the idea stays one framed shot with a note. A script with shots
+        keeps the user's words and takes only the framings, from '<n>. <framing> | <action>'
+        lines. The script is assembled in code from the reply.
         """
-        system = build_msr_script_system_prompt()
-        user_text = msr_script_request(req.script, req.descriptions, req.seconds, req.roles)
+        def asker(system: str, user_text: str, reply_start: str) -> Callable[[LocalSource | None], str]:
+            def ask(local_source: LocalSource | None) -> str:
+                return self._ask_msr_script(req.provider, local_source, system, user_text, reply_start)
 
-        def ask(gemma_root: str | None) -> str:
-            if req.provider == "api":
-                settings = self.state.app_settings
-                return self._gemini_pipeline.enhance_t2v(
-                    user_text,
-                    system,
-                    self._random_seed(),
-                    api_key=settings.gemini_api_key.strip(),
-                    model=resolve_gemini_model(settings.gemini_model),
-                    max_output_tokens=_MSR_SCRIPT_MAX_TOKENS,
-                )
-            with self._held_local_enhancer(gemma_root) as local:
-                assert local is not None
-                return local.enhance_t2v(
-                    user_text,
-                    system,
-                    self._random_seed(),
-                    max_output_tokens=_MSR_SCRIPT_MAX_TOKENS,
-                    block_repeats=False,
-                    reply_start=script_reply_start(),
-                )
+            return ask
 
-        reply = self._run_on_provider(req.provider, ask).enhancedPrompt
-        lines = parse_shot_lines(reply, req.descriptions)
         shot_count = len([part for part in req.script.split("|") if part.strip()])
-        if shot_count > 1:
-            framings = framings_by_shot(lines, shot_count)
-            if None in framings:
-                logger.info("Shot framing: %d of %d shots got a default framing", framings.count(None), shot_count)
-            script = assemble_framed_script(req.script, framings, req.seconds, req.descriptions)
-            return EnhanceMsrScriptResponse(script=keep_wearing(req.script, script), note=None)
-        shots = shot_list(lines)
-        listed = assemble_shot_list(req.script, shots, req.seconds, req.descriptions)
-        if listed is not None:
-            return EnhanceMsrScriptResponse(script=keep_wearing(req.script, listed), note=None)
-        logger.info("Shot list unusable (%d shots parsed); the idea stays one framed shot", len(shots))
-        first = [shots[0][0]] if shots else [None]
-        return EnhanceMsrScriptResponse(
-            script=keep_wearing(req.script, assemble_framed_script(req.script, first, req.seconds, req.descriptions)),
-            note="The idea was kept as one shot. Split it with ' | ' to choose the shots yourself.",
+        if shot_count <= 1:
+            full_user = msr_full_shots_request(req.script, req.descriptions, req.seconds, req.roles)
+            ask_full = asker(build_msr_full_shots_system_prompt(), full_user, full_shots_reply_start())
+            full_reply = self._run_on_provider(req.provider, ask_full).enhancedPrompt
+            full = assemble_full_shots(req.script, parse_full_shots(full_reply), req.seconds, req.descriptions)
+            if full is not None:
+                return EnhanceMsrScriptResponse(script=keep_wearing(req.script, full), note=None)
+            logger.info("Full shots unusable; the idea stays one framed shot")
+            one = assemble_framed_script(req.script, [None], req.seconds, req.descriptions)
+            return EnhanceMsrScriptResponse(
+                script=keep_wearing(req.script, one),
+                note="The idea was kept as one shot. Split it with ' | ' to choose the shots yourself.",
+            )
+
+        ask = asker(
+            build_msr_script_system_prompt(),
+            msr_script_request(req.script, req.descriptions, req.seconds, req.roles),
+            script_reply_start(),
         )
+        reply = self._run_on_provider(req.provider, ask).enhancedPrompt
+        framings = framings_by_shot(parse_shot_lines(reply, req.descriptions), shot_count)
+        if None in framings:
+            logger.info("Shot framing: %d of %d shots got a default framing", framings.count(None), shot_count)
+        script = assemble_framed_script(req.script, framings, req.seconds, req.descriptions)
+        return EnhanceMsrScriptResponse(script=keep_wearing(req.script, script), note=None)
 
     @contextmanager
-    def _held_local_enhancer(self, gemma_root: str | None) -> Iterator[PromptEnhancerPipeline | None]:
+    def _held_local_enhancer(self, local_source: LocalSource | None) -> Iterator[LocalPromptEnhancer | None]:
         """The local enhancer, loaded once for every call in the block. None on Gemini."""
-        if gemma_root is None:
+        if local_source is None:
             yield None
             return
-        pipeline = self._load_prompt_enhancer_pipeline(gemma_root)
+        pipeline = self._load_prompt_enhancer_pipeline(local_source)
         with pipeline.loaded():
             yield pipeline
 
     def _run_on_provider(
-        self, provider: Literal["local", "api"], work: Callable[[str | None], str]
+        self, provider: EnhanceProvider, work: Callable[[LocalSource | None], str]
     ) -> EnhancePromptResponse:
         if provider == "api":
             return self._enhance_with_gemini(work)
-        return self._enhance_with_gemma(work)
+        return self._enhance_locally(work, qwen=provider == "qwen")
 
-    def _enhance_with_gemini(self, work: Callable[[str | None], str]) -> EnhancePromptResponse:
+    def _enhance_with_gemini(self, work: Callable[[LocalSource | None], str]) -> EnhancePromptResponse:
         """Manual Enhance on Gemini: an HTTP call that needs no GPU, so it runs beside a generation.
 
         It must not touch the generation slot. ``start_api_generation`` clears the Stop request
@@ -370,7 +415,25 @@ class PromptEnhancementHandler(StateHandlerBase):
             self._gemini_enhance_slot.release()
         return EnhancePromptResponse(enhancedPrompt=enhanced)
 
-    def _enhance_with_gemma(self, work: Callable[[str | None], str]) -> EnhancePromptResponse:
+    def _qwen_available(self) -> bool:
+        """The assistant's Qwen and its runtime are downloaded, on a machine that runs locally."""
+        if self.config.force_api_generations:
+            return False
+        try:
+            return QWEN_ENHANCE_MODEL in self._assistant_models.installed()
+        except AssistantModelError:
+            return False
+
+    def _with_local_choice(self, gemma_root: str | None) -> LocalSource | None:
+        """The local enhancer an automatic rewrite runs on: Qwen only when Settings picks it, else
+        Gemma. Qwen downloaded for the assistant alone does not start running every rewrite."""
+        if self.state.app_settings.local_prompt_enhancer == "qwen" and self._qwen_available():
+            return self._qwen_enhancer
+        return gemma_root
+
+    def _enhance_locally(
+        self, work: Callable[[LocalSource | None], str], *, qwen: bool
+    ) -> EnhancePromptResponse:
         # Enhance never occupies the GPU slot (see PipelinesHandler.
         # evict_resident_pipeline) but still needs to mutually exclude with
         # generation and with itself — an abandoned/orphaned enhance call (e.g. the tab reloaded
@@ -380,17 +443,27 @@ class PromptEnhancementHandler(StateHandlerBase):
         # slot gives us the mutual exclusion for free: it's the same bookkeeping every other
         # handler already does, and it doesn't require gpu_slot to be set.
         with self._generation.reserved_generation_start():
-            gemma_root = self._text_handler.resolve_prompt_enhancer_root_if_downloaded()
-            if gemma_root is None:
+            local_source: LocalSource | None
+            if qwen:
+                if not self._qwen_available():
+                    raise HTTPError(409, "Download Qwen in Settings > Models to enhance with it.", code="LOCAL_QWEN_NOT_AVAILABLE")
+                local_source = self._qwen_enhancer
+            else:
+                local_source = self._text_handler.resolve_prompt_enhancer_root_if_downloaded()
+            if local_source is None:
                 raise HTTPError(409, "LOCAL_TEXT_ENCODER_NOT_AVAILABLE")
 
             generation_id = uuid.uuid4().hex[:8]
             self._generation.start_api_generation(generation_id)
             try:
-                enhanced = work(gemma_root)
+                enhanced = work(local_source)
             except HTTPError as e:
                 self._generation.fail_generation(e.detail)
                 raise
+            except AssistantModelError as e:
+                # Qwen is busy with an assistant turn, or could not start.
+                self._generation.fail_generation(str(e))
+                raise HTTPError(409, str(e)) from e
             except Exception as e:
                 # fail_generation also clears a cancelled reservation; a Stop is not an error.
                 self._generation.fail_generation(str(e))
@@ -402,16 +475,16 @@ class PromptEnhancementHandler(StateHandlerBase):
             self._generation.complete_generation(enhanced)
             return EnhancePromptResponse(enhancedPrompt=enhanced)
 
-    def _resolve_and_enhance(self, req: EnhancePromptRequest, gemma_root: str | None) -> str:
+    def _resolve_and_enhance(self, req: EnhancePromptRequest, local_source: LocalSource | None) -> str:
         if req.imagePaths:
             return self._resolve_and_enhance_media(
                 req,
-                gemma_root,
+                local_source,
                 frames=self._sheet_frames(req.imagePaths, req.resolution, req.aspectRatio),
             )
         video_path = normalize_optional_path(req.videoPath)
         if video_path is None:
-            return self._resolve_and_enhance_media(req, gemma_root, frames=None)
+            return self._resolve_and_enhance_media(req, local_source, frames=None)
         window = req.replacedWindow
         source_video = SourceVideo(
             path=video_path,
@@ -425,7 +498,7 @@ class PromptEnhancementHandler(StateHandlerBase):
             None if req.icLoraId is None else self._lora_catalog_provider.get_ic_lora(req.icLoraId)
         )
         with self._video_frames(source_video, ic_lora) as frames:
-            return self._resolve_and_enhance_media(req, gemma_root, frames=frames)
+            return self._resolve_and_enhance_media(req, local_source, frames=frames)
 
     def _sheet_frames(
         self,
@@ -481,7 +554,7 @@ class PromptEnhancementHandler(StateHandlerBase):
     def _resolve_and_enhance_media(
         self,
         req: EnhancePromptRequest,
-        gemma_root: str | None,
+        local_source: LocalSource | None,
         frames: Sequence[SceneFrame] | None,
     ) -> str:
         if req.mediaType == "image":
@@ -492,13 +565,13 @@ class PromptEnhancementHandler(StateHandlerBase):
                 else build_image_preset_system_prompt(req.preset) if req.preset is not None
                 else build_image_generation_system_prompt()
             )
-            return self._run_free_rewrite(req, system_prompt, gemma_root)
+            return self._run_free_rewrite(req, system_prompt, local_source)
 
         if req.icLoraId is not None:
             ic_lora = self._lora_catalog_provider.get_ic_lora(req.icLoraId)
             if ic_lora is None:
                 raise HTTPError(404, "LORA_CATALOG_ID_NOT_FOUND")
-            return self._enhance_ic_lora(ic_lora, req, gemma_root, frames)
+            return self._enhance_ic_lora(ic_lora, req, local_source, frames)
 
         if req.loraCatalogIds:
             loras: list[LoraPromptGuidance] = []
@@ -507,20 +580,20 @@ class PromptEnhancementHandler(StateHandlerBase):
                 if lora is None:
                     raise HTTPError(404, "LORA_CATALOG_ID_NOT_FOUND")
                 loras.append(lora)
-            return self._enhance_loras(loras, req, gemma_root)
+            return self._enhance_loras(loras, req, local_source)
 
         if req.customLoraIds:
             record = read_custom_lora(self.models_dir, req.customLoraIds[0])
             if record is None:
                 raise HTTPError(404, "CUSTOM_LORA_NOT_FOUND")
-            return self._enhance_loras([custom_lora_prompt_guidance(record)], req, gemma_root)
+            return self._enhance_loras([custom_lora_prompt_guidance(record)], req, local_source)
 
         if req.conditioningType is not None:
             system_prompt = build_conditioning_system_prompt(req.conditioningType)
-            return self._run_free_rewrite(req, system_prompt, gemma_root)
+            return self._run_free_rewrite(req, system_prompt, local_source)
 
         return self._run_free_rewrite(
-            req, self._default_video_system_prompt(req, has_video=frames is not None), gemma_root, frames
+            req, self._default_video_system_prompt(req, has_video=frames is not None), local_source, frames
         )
 
     def _default_video_system_prompt(
@@ -656,7 +729,27 @@ class PromptEnhancementHandler(StateHandlerBase):
         local_model_id: LTXLocalModelId | None = None,
         force_api: bool = False,
     ) -> PromptProvenanceLabel:
-        """The analytics label for this request, without rewriting the prompt.
+        """Only the ``prompt_provenance`` label of ``preview_prompt_analytics``."""
+        fields = self.preview_prompt_analytics(
+            prompt,
+            provenance=provenance,
+            explore_generation=explore_generation,
+            local_model_id=local_model_id,
+            force_api=force_api,
+        )
+        return cast(PromptProvenanceLabel, fields["prompt_provenance"])
+
+    def preview_prompt_analytics(
+        self,
+        prompt: str,
+        *,
+        provenance: PromptProvenance,
+        explore_generation: bool = False,
+        local_model_id: LTXLocalModelId | None = None,
+        force_api: bool = False,
+    ) -> dict[str, JSONValue]:
+        """The analytics prompt fields for this request, without rewriting the prompt:
+        ``prompt_provenance``, and for an auto-enhanced run who rewrites it.
 
         A local rewrite that has not run yet counts as auto-enhanced. That is the
         mode this run requested; a later Gemma fallback still used that mode.
@@ -670,11 +763,17 @@ class PromptEnhancementHandler(StateHandlerBase):
         )
         if preview is None:
             preview = ResolvedGenerationPrompt(prompt, False, True)
-        return shared_prompt_provenance_label(
+        label = shared_prompt_provenance_label(
             provenance,
             enhanced_locally=preview.enhanced_locally,
             enhance_via_api=preview.enhance_via_api,
         )
+        enhancer = (
+            "ltx-api"
+            if preview.enhance_via_api
+            else local_enhancer_name(self.local_video_enhancer(local_model_id))
+        )
+        return {"prompt_provenance": label, **prompt_enhancer_details(label, enhancer)}
 
     def _preview_resolution(
         self,
@@ -690,7 +789,7 @@ class PromptEnhancementHandler(StateHandlerBase):
     ) -> ResolvedGenerationPrompt | None:
         """Resolution when no in-app rewrite is required.
 
-        None means a rewrite will be attempted here: on local Gemma, or on Gemini for a source
+        None means a rewrite will be attempted here: on the local enhancer, or on Gemini for a source
         video when the user chose Gemini.
         """
         if explore_generation and ic_lora is not None and ic_lora_skips_prompt_enhancement(ic_lora.id):
@@ -702,10 +801,7 @@ class PromptEnhancementHandler(StateHandlerBase):
             explore_auto_enhance_prompts=self.state.app_settings.explore_auto_enhance_prompts,
             use_local_encoding=self._text_handler.should_use_local_encoding(local_model_id),
             prompt_enhancer_enabled=self.state.app_settings.prompt_enhancer_enabled,
-            local_enhancer_available=(
-                self._text_handler.resolve_prompt_enhancer_root_if_downloaded(local_model_id)
-                is not None
-            ),
+            local_enhancer_available=self.local_video_enhancer(local_model_id) is not None,
             force_api=force_api,
             gemini_video_enhance=self._wants_gemini_media_enhance(source_video, panel_paths),
             enhance_blank_prompt=writes_blank_prompt(source_video),
@@ -805,9 +901,9 @@ class PromptEnhancementHandler(StateHandlerBase):
         """Rewrite ``prompt`` on the local enhancer: ``(prompt, rewritten)``.
 
         With a ``source_video`` or ``panel_paths`` the rewrite sees stills of it or the panel
-        images, and runs on Gemini instead of local Gemma when the user explicitly chose Gemini
-        (see ``gemini_video_enhance_enabled``). Local Gemma stays the default. Without media, the
-        rewrite is always local Gemma. An IC-LoRA job that has nothing to show (Gen Space, the
+        images, and runs on Gemini instead of the local enhancer when the user explicitly chose
+        Gemini (see ``gemini_video_enhance_enabled``). Local stays the default. Without media, the
+        rewrite is always local. Local is Gemma, or Qwen when Settings picks it and it is downloaded. An IC-LoRA job that has nothing to show (Gen Space, the
         Studio form) keeps its text-only rewrite. A Gemini rewrite waits for the one Gemini slot.
 
         ``rewritten`` is False on every fallback below, which is what lets a caller's run log
@@ -817,7 +913,7 @@ class PromptEnhancementHandler(StateHandlerBase):
         when text embeddings come from the API. A plain API-encoding run with no local
         checkpoint still enhances server-side and never gets here. Deliberately not
         `enhance()` — the caller already holds the generation slot, and the provider is not a
-        request choice: it is local Gemma unless the settings send a source video to Gemini.
+        request choice: it is local unless the settings send a source video to Gemini.
 
         Only cancellation is re-raised. Enhancement is otherwise a quality step, so a missing
         checkpoint or failed rewrite degrades to a deterministic fallback rather than failing
@@ -826,11 +922,9 @@ class PromptEnhancementHandler(StateHandlerBase):
         loras = loras or []
         if not prompt.strip() and not writes_blank_prompt(source_video):
             return prompt, False
-        gemma_root = self._text_handler.resolve_prompt_enhancer_root_if_downloaded(
-            model_id=local_model_id
-        )
+        local_source = self.local_video_enhancer(local_model_id)
         use_gemini = self._wants_gemini_media_enhance(source_video, panel_paths)
-        if gemma_root is None and not use_gemini:
+        if local_source is None and not use_gemini:
             logger.info("Skipping automatic enhancement: no local prompt enhancer downloaded")
             return self._generation_fallback_prompt(prompt, ic_lora, loras), False
 
@@ -847,7 +941,7 @@ class PromptEnhancementHandler(StateHandlerBase):
                         ic_lora=ic_lora,
                         seed=seed,
                         provider="api" if use_gemini else "local",
-                        gemma_root=gemma_root,
+                        local_source=local_source,
                         sheet_path=image_path,
                         negative_prompt=negative_prompt,
                     )
@@ -859,13 +953,13 @@ class PromptEnhancementHandler(StateHandlerBase):
                         ic_lora=ic_lora,
                         seed=seed,
                         provider="api" if use_gemini else "local",
-                        gemma_root=gemma_root,
+                        local_source=local_source,
                         local_model_id=local_model_id,
                         negative_prompt=negative_prompt,
                     )
             else:
-                assert gemma_root is not None
-                pipeline = self._load_prompt_enhancer_pipeline(gemma_root)
+                assert local_source is not None
+                pipeline = self._load_prompt_enhancer_pipeline(local_source)
                 if ic_lora is not None:
                     enhanced = ic_lora_rewrite(
                         ic_lora,
@@ -924,8 +1018,14 @@ class PromptEnhancementHandler(StateHandlerBase):
         )
         return enhanced, True
 
-    def local_image_enhancer_root(self) -> str | None:
-        """The local Gemma an image rewrite may use, or None.
+    def local_video_enhancer(self, local_model_id: LTXLocalModelId | None = None) -> LocalSource | None:
+        """The local enhancer an automatic video rewrite runs on, or None when none is downloaded."""
+        return self._with_local_choice(
+            self._text_handler.resolve_prompt_enhancer_root_if_downloaded(model_id=local_model_id)
+        )
+
+    def local_image_enhancer(self) -> LocalSource | None:
+        """The local enhancer an image rewrite may use, or None.
 
         None on an API-only machine (`force_api_generations`): local enhancement is not
         supported there, as `status()` reports. The image job then rewrites on Gemini if the
@@ -933,7 +1033,7 @@ class PromptEnhancementHandler(StateHandlerBase):
         """
         if self.config.force_api_generations:
             return None
-        return self._text_handler.resolve_prompt_enhancer_root_if_downloaded()
+        return self._with_local_choice(self._text_handler.resolve_prompt_enhancer_root_if_downloaded())
 
     def _image_rewrite_wanted(
         self, prompt: str, provenance: PromptProvenance, preset: ImagePreset | None
@@ -963,7 +1063,7 @@ class PromptEnhancementHandler(StateHandlerBase):
         """The automatic rewrite of a text-to-image prompt, for a local job and a fal job.
 
         Rewrites only when Explore auto-enhance is on and the prompt is still as typed. The
-        rewrite runs on local Gemma when it is downloaded and ``lease_gpu`` grants the GPU, else
+        rewrite runs on the local enhancer (Gemma, or Qwen when chosen) when it is downloaded and ``lease_gpu`` grants the GPU, else
         on Gemini when the user chose Gemini and stored a key. Any failure keeps the typed
         prompt: the image job must not fail for a quality step. Only cancellation is re-raised.
         ``raise_if_cancelled`` runs before each step that takes long.
@@ -971,9 +1071,9 @@ class PromptEnhancementHandler(StateHandlerBase):
         if not self._image_rewrite_wanted(prompt, provenance, preset):
             return ImagePromptRewrite(prompt, source=None, wanted=False)
         typed = ImagePromptRewrite(prompt, source=None, wanted=True)
-        gemma_root = self.local_image_enhancer_root()
-        use_gemini = gemma_root is None and self.gemini_video_enhance_enabled()
-        if gemma_root is None and not use_gemini:
+        local_source = self.local_image_enhancer()
+        use_gemini = local_source is None and self.gemini_video_enhance_enabled()
+        if local_source is None and not use_gemini:
             logger.info("No prompt enhancer available for the image prompt")
             return typed
         seed = self._automatic_enhancement_seed(
@@ -985,14 +1085,14 @@ class PromptEnhancementHandler(StateHandlerBase):
             else build_image_generation_system_prompt()
         )
         try:
-            if gemma_root is not None:
+            if local_source is not None:
                 with lease_gpu() as leased:
                     if not leased:
-                        logger.info("GPU busy: the image prompt is not rewritten on local Gemma")
+                        logger.info("GPU busy: the image prompt is not rewritten locally")
                         return typed
                     # A cancel that came while the lease was taken must not load Gemma.
                     raise_if_cancelled()
-                    pipeline = self._load_prompt_enhancer_pipeline(gemma_root)
+                    pipeline = self._load_prompt_enhancer_pipeline(local_source)
                     rewritten = pipeline.enhance_t2v(prompt, system_prompt=system_prompt, seed=seed)
                 source: Literal["local", "gemini"] = "local"
             else:
@@ -1058,8 +1158,8 @@ class PromptEnhancementHandler(StateHandlerBase):
         *,
         ic_lora: IcLoraCatalogItem | None,
         seed: int,
-        provider: Literal["local", "api"],
-        gemma_root: str | None,
+        provider: EnhanceProvider,
+        local_source: LocalSource | None,
         local_model_id: LTXLocalModelId | None,
         negative_prompt: str = "",
     ) -> str:
@@ -1078,7 +1178,7 @@ class PromptEnhancementHandler(StateHandlerBase):
                     self._video_system_prompt(t2v=False, model_id=local_model_id),
                     role="scene",
                     provider=provider,
-                    gemma_root=gemma_root,
+                    local_source=local_source,
                     seed=seed,
                     negative_prompt=negative_prompt,
                 )
@@ -1090,7 +1190,7 @@ class PromptEnhancementHandler(StateHandlerBase):
                     system_prompt,
                     role="driving",
                     provider=provider,
-                    gemma_root=gemma_root,
+                    local_source=local_source,
                     seed=seed,
                     negative_prompt=negative_prompt,
                 ),
@@ -1103,8 +1203,8 @@ class PromptEnhancementHandler(StateHandlerBase):
         *,
         ic_lora: IcLoraCatalogItem,
         seed: int,
-        provider: Literal["local", "api"],
-        gemma_root: str | None,
+        provider: EnhanceProvider,
+        local_source: LocalSource | None,
         sheet_path: str | None = None,
         negative_prompt: str = "",
     ) -> str:
@@ -1122,26 +1222,26 @@ class PromptEnhancementHandler(StateHandlerBase):
                 system_prompt,
                 role="panels",
                 provider=provider,
-                gemma_root=gemma_root,
+                local_source=local_source,
                 seed=seed,
                 negative_prompt=negative_prompt,
             ),
         )
 
     def _enhance_loras(
-        self, loras: Sequence[LoraPromptGuidance], req: EnhancePromptRequest, gemma_root: str | None
+        self, loras: Sequence[LoraPromptGuidance], req: EnhancePromptRequest, local_source: LocalSource | None
     ) -> str:
         # None of the plain LoRAs in the catalog have a prompt_template today (only IC-LoRAs
         # do) — the multi-select path is always a free rewrite.
         system_prompt = build_lora_enhancement_system_prompt(loras)
-        enhanced = self._run_free_rewrite(req, system_prompt, gemma_root)
+        enhanced = self._run_free_rewrite(req, system_prompt, local_source)
         return enforce_trigger_placements(enhanced, loras)
 
     def _enhance_ic_lora(
         self,
         ic_lora: IcLoraCatalogItem,
         req: EnhancePromptRequest,
-        gemma_root: str | None,
+        local_source: LocalSource | None,
         frames: Sequence[SceneFrame] | None,
     ) -> str:
         if req.imagePaths and not ic_lora.is_sheet_recipe():
@@ -1158,7 +1258,7 @@ class PromptEnhancementHandler(StateHandlerBase):
             return ic_lora_rewrite(
                 ic_lora,
                 lambda system_prompt: self._run_free_rewrite(
-                    target, system_prompt, gemma_root, frames
+                    target, system_prompt, local_source, frames
                 ),
             )
         except ValueError as e:
@@ -1168,7 +1268,7 @@ class PromptEnhancementHandler(StateHandlerBase):
         self,
         req: EnhancePromptRequest,
         system_prompt: str | None,
-        gemma_root: str | None,
+        local_source: LocalSource | None,
         frames: Sequence[SceneFrame] | None = None,
     ) -> str:
         negative_prompt = (req.negativePrompt or "") if self.state.app_settings.nag_scale > 0 else ""
@@ -1179,7 +1279,7 @@ class PromptEnhancementHandler(StateHandlerBase):
                 system_prompt,
                 role=video_role(req),
                 provider=req.provider,
-                gemma_root=gemma_root,
+                local_source=local_source,
                 seed=self._random_seed(),
                 negative_prompt=negative_prompt,
             )
@@ -1229,9 +1329,9 @@ class PromptEnhancementHandler(StateHandlerBase):
                 negative_prompt=negative_prompt,
             )
 
-        logger.info("Enhancing prompt via local Gemma")
-        assert gemma_root is not None
-        pipeline = self._load_prompt_enhancer_pipeline(gemma_root)
+        logger.info("Enhancing prompt via the local enhancer")
+        assert local_source is not None
+        pipeline = self._load_prompt_enhancer_pipeline(local_source)
         if first_path is not None:
             return pipeline.enhance_i2v(
                 req.prompt,
@@ -1271,8 +1371,8 @@ class PromptEnhancementHandler(StateHandlerBase):
         system_prompt: str | None,
         *,
         role: VideoRole,
-        provider: Literal["local", "api"],
-        gemma_root: str | None,
+        provider: EnhanceProvider,
+        local_source: LocalSource | None,
         seed: int,
         negative_prompt: str = "",
     ) -> str:
@@ -1283,7 +1383,7 @@ class PromptEnhancementHandler(StateHandlerBase):
             system_prompt,
             role=role,
             provider=provider,
-            gemma_root=gemma_root,
+            local_source=local_source,
             seed=seed,
             negative_prompt=negative_prompt,
         )
@@ -1297,11 +1397,11 @@ class PromptEnhancementHandler(StateHandlerBase):
         system_prompt: str | None,
         *,
         role: VideoRole,
-        provider: Literal["local", "api"],
-        gemma_root: str | None,
+        provider: EnhanceProvider,
+        local_source: LocalSource | None,
         seed: int,
         negative_prompt: str = "",
-        pipeline: PromptEnhancerPipeline | None = None,
+        pipeline: LocalPromptEnhancer | None = None,
     ) -> str:
         """``pipeline`` is a local enhancer the caller already loaded; else this call loads one."""
         look_images = sum(1 for frame in frames if frame.is_reference)
@@ -1325,15 +1425,17 @@ class PromptEnhancementHandler(StateHandlerBase):
                 model=resolved_model,
                 negative_prompt=negative_prompt,
             )
-        logger.info("Enhancing prompt with video frames via local Gemma")
+        logger.info("Enhancing prompt with video frames via the local enhancer")
         if pipeline is None:
-            assert gemma_root is not None
-            pipeline = self._load_prompt_enhancer_pipeline(gemma_root)
+            assert local_source is not None
+            pipeline = self._load_prompt_enhancer_pipeline(local_source)
         return pipeline.enhance_with_video_frames(
             prompt, frames, system_prompt, seed, role, negative_prompt=negative_prompt
         )
 
-    def _load_prompt_enhancer_pipeline(self, gemma_root: str) -> PromptEnhancerPipeline:
+    def _load_prompt_enhancer_pipeline(self, local_source: LocalSource) -> LocalPromptEnhancer:
         self._pipelines.evict_resident_pipeline()
+        if not isinstance(local_source, str):
+            return local_source
         device = get_device_type(self.config.device)
-        return self._prompt_enhancer_pipeline_class.create(gemma_root, device)
+        return self._prompt_enhancer_pipeline_class.create(local_source, device)

@@ -24,5 +24,7 @@
   "drive_type",
   "load_mode",
   "offload_mode",
-  "prompt_rewrite"
+  "prompt_rewrite",
+  "prompt_enhancer",
+  "prompt_enhancer_local"
 ]

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
@@ -125,10 +125,13 @@ class QueueRunner:
         enhancement_policy: Callable[[GenerationRecord], QueuedEnhancement] | None = None,
         gpu_info: GpuInfo | None = None,
         checkpoint_drive_type: DriveType | None = None,
+        startable_ids: Callable[[], Collection[str] | None] | None = None,
         idle_wait_seconds: float = 0.25,
         stop_join_timeout_seconds: float = 600.0,
     ) -> None:
         self._db = db
+        # None means that each queued job can start. A pause limits it to the "run now" jobs.
+        self._startable_ids = startable_ids if startable_ids is not None else (lambda: None)
         self._generation = generation
         self._lane = lane
         self._session_factory = session_factory
@@ -250,12 +253,17 @@ class QueueRunner:
                 )
 
     def is_idle(self) -> bool:
-        """No job runs and none waits in this lane.
+        """No job runs and none is about to start in this lane.
+
+        A queued job that the pause holds does not count: it cannot start before Resume.
 
         Takes no runner lock: a cancel holds the runner lock while it takes the state lock. The
         GPU lease calls it before it takes the state lock, because it reads SQLite.
         """
-        return not self._active and not self._db.has_queued(self._lane.id)
+        return not self._active and not self._has_startable()
+
+    def _has_startable(self) -> bool:
+        return self._db.has_queued(self._lane.id, self._startable_ids())
 
     @property
     def is_running(self) -> bool:
@@ -271,7 +279,9 @@ class QueueRunner:
             if self._shutdown.is_set():
                 return
             try:
-                if not self._db.has_queued(self._lane.id):
+                # A paused lane waits here. The check at the claim alone would loop with no wait
+                # while jobs are queued, and use a full CPU core.
+                if not self._has_startable():
                     self._wake_event.wait(timeout=self._idle_wait_seconds)
                     self._wake_event.clear()
                     continue
@@ -350,7 +360,8 @@ class QueueRunner:
     def _claim_and_register_active(self) -> tuple[GenerationRecord, JobSession] | None:
         if self._shutdown.is_set():
             return None
-        claimed = self._db.claim_next_queued(self._lane.id)
+        # The pause can land while this worker waits for the slot, so it is read again here.
+        claimed = self._db.claim_next_queued(self._lane.id, self._startable_ids())
         if claimed is None:
             return None
         session = self._new_session(claimed)

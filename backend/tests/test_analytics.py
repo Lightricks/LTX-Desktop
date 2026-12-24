@@ -209,7 +209,13 @@ def test_started_detail_keys_match_the_shared_contract() -> None:
     )
     details = queued_generation_details(
         record,
-        enhancement=_LOCAL_ENHANCE,
+        # A downloaded Gemma, so the auto-enhanced run names its enhancer.
+        enhancement=QueuedEnhancement(
+            explore_auto_enhance_prompts=True,
+            prompt_enhancer_enabled=True,
+            use_local_encoding=True,
+            local_enhancer="gemma",
+        ),
         hardware={
             "gpu_model": "NVIDIA GeForce RTX 5090",
             "total_vram_bytes": 34089730048,
@@ -298,6 +304,23 @@ def test_home_queue_records_stored_prompt_provenance() -> None:
     assert queued_generation_details(cozy, enhancement=_LOCAL_ENHANCE)["prompt_provenance"] == "auto-enhanced"
     assert queued_generation_details(cozy_manual, enhancement=_API_ENHANCE)["prompt_provenance"] == "manually-enhanced"
     assert queued_generation_details(typed, enhancement=_API_ENHANCE)["prompt_provenance"] == "auto-enhanced"
+
+
+def test_auto_enhanced_run_names_its_enhancer_and_whether_it_is_local() -> None:
+    typed = _home_record(feature="text-to-video", params={"prompt": "a fox", "promptProvenance": "typed"})
+    via_qwen = queued_generation_details(
+        typed,
+        enhancement=QueuedEnhancement(
+            explore_auto_enhance_prompts=True,
+            prompt_enhancer_enabled=True,
+            use_local_encoding=True,
+            local_enhancer="qwen",
+        ),
+    )
+    via_api = queued_generation_details(typed, enhancement=_API_ENHANCE)
+    assert via_qwen is not None and via_api is not None
+    assert (via_qwen["prompt_enhancer"], via_qwen["prompt_enhancer_local"]) == ("qwen", True)
+    assert (via_api["prompt_enhancer"], via_api["prompt_enhancer_local"]) == ("ltx-api", False)
 
 
 def _home_record(

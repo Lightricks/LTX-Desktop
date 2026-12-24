@@ -347,6 +347,21 @@
             ],
             "title": "Geminimodel"
           },
+          "localPromptEnhancer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gemma",
+                  "qwen"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Localpromptenhancer"
+          },
           "lockedSeed": {
             "anyOf": [
               {
@@ -3049,6 +3064,7 @@
             "default": "local",
             "enum": [
               "local",
+              "qwen",
               "api"
             ],
             "title": "Provider",
@@ -4198,6 +4214,7 @@
             "default": "local",
             "enum": [
               "local",
+              "qwen",
               "api"
             ],
             "title": "Provider",
@@ -4480,6 +4497,7 @@
             "default": "local",
             "enum": [
               "local",
+              "qwen",
               "api"
             ],
             "title": "Provider",
@@ -12506,6 +12524,7 @@
           "defaultProvider": {
             "enum": [
               "local",
+              "qwen",
               "api"
             ],
             "title": "Defaultprovider",
@@ -12545,6 +12564,11 @@
             },
             "title": "Nagunavailablereasonbyfeature",
             "type": "object"
+          },
+          "qwenEnhancementSupported": {
+            "default": false,
+            "title": "Qwenenhancementsupported",
+            "type": "boolean"
           },
           "showManualEnhance": {
             "title": "Showmanualenhance",
@@ -12649,6 +12673,11 @@
                 "type": "null"
               }
             ]
+          },
+          "runs_during_pause": {
+            "default": false,
+            "title": "Runs During Pause",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12734,6 +12763,11 @@
             },
             "title": "Failed",
             "type": "array"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
           },
           "queued": {
             "items": {
@@ -13305,6 +13339,15 @@
             "default": false,
             "title": "Hasltxapikey",
             "type": "boolean"
+          },
+          "localPromptEnhancer": {
+            "default": "gemma",
+            "enum": [
+              "gemma",
+              "qwen"
+            ],
+            "title": "Localpromptenhancer",
+            "type": "string"
           },
           "lockedSeed": {
             "default": 42,
@@ -17115,6 +17158,100 @@
         ]
       }
     },
+    "/api/generation-queue/pause": {
+      "post": {
+        "operationId": "route_pause_generation_queue_api_generation_queue_pause_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Pause Generation Queue",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
+    "/api/generation-queue/queued/{generation_id}/run-now": {
+      "post": {
+        "operationId": "route_run_queued_generation_now_api_generation_queue_queued__generation_id__run_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "generation_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Generation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Run Queued Generation Now",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
     "/api/generation-queue/reorder": {
       "post": {
         "operationId": "route_reorder_generation_queue_api_generation_queue_reorder_post",
@@ -17161,6 +17298,47 @@
           }
         },
         "summary": "Route Reorder Generation Queue",
+        "tags": [
+          "generations"
+        ]
+      }
+    },
+    "/api/generation-queue/resume": {
+      "post": {
+        "operationId": "route_resume_generation_queue_api_generation_queue_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Client Error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPErrorResponse"
+                }
+              }
+            },
+            "description": "Server Error"
+          }
+        },
+        "summary": "Route Resume Generation Queue",
         "tags": [
           "generations"
         ]

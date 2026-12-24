@@ -127,7 +127,7 @@ export function registerAppHandlers(hooks?: {
   })
 
   handle('fetchLicenseText', async () => {
-    const resp = await fetch('https://huggingface.co/Lightricks/LTX-2.3/raw/main/LICENSE')
+    const resp = await fetch('https://raw.githubusercontent.com/Lightricks/LTX-2/main/LICENSE-2')
     if (!resp.ok) {
       throw new Error(`Failed to fetch license (HTTP ${resp.status})`)
     }

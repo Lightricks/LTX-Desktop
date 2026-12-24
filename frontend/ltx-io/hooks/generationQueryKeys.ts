@@ -66,6 +66,8 @@ export type ExploreQueueSnapshot = {
   done: ExploreQueueEntry[];
   failed: ExploreQueueEntry[];
   unseen_ids: string[];
+  /** No queued job starts until Resume. A running job still finishes. */
+  paused: boolean;
 };
 
 /** An entry of an older snapshot has no `cancellable`. */
@@ -97,6 +99,7 @@ export function normalizeQueueSnapshot(snapshot: {
   done?: ExploreQueueSnapshot["done"] | null;
   failed?: ExploreQueueSnapshot["failed"] | null;
   unseen_ids?: string[] | null;
+  paused?: boolean;
 }): ExploreQueueSnapshot {
   return {
     active: activeEntries(snapshot.active),
@@ -104,6 +107,7 @@ export function normalizeQueueSnapshot(snapshot: {
     done: snapshot.done ?? [],
     failed: snapshot.failed ?? [],
     unseen_ids: snapshot.unseen_ids ?? [],
+    paused: snapshot.paused ?? false,
   };
 }
 

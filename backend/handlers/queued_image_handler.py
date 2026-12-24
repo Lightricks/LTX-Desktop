@@ -61,7 +61,7 @@ class QueuedImageHandler(StateHandlerBase):
         """The cancel of the fal lane for a job that a stopped app left at fal."""
         api_key = self.state.app_settings.fal_api_key.strip()
         if not api_key:
-            raise RuntimeError("FAL API key is not configured")
+            raise RuntimeError("fal API key is not configured")
         self._zit_api_client.cancel_queued(api_key=api_key, request_id=request_id)
 
     def generate_queued(

@@ -58,8 +58,12 @@ def _trigger_instruction(item: LoraPromptGuidance) -> str | None:
 # The examples are target prompts, not a template. Without this the model copies their wording.
 _EXAMPLES_LABEL = (
     "Example prompts for this LoRA. Match their style and level of detail. "
-    "Do not copy their wording or their subject:"
+    "Do not copy their wording, subjects, settings, or body details; write about the user's subject:"
 )
+# A catalog's prompting text gives its example as an "Example: ..." line. It goes with the other
+# examples, so a model does not read the example's subject as an instruction (a duck was given
+# a fox example's "exactly two front paws and two back paws").
+_EXAMPLE_PREFIX = "Example:"
 
 
 def render_catalog_item_block(item: LoraPromptGuidance, *, include_trigger: bool = True) -> str:
@@ -71,14 +75,20 @@ def render_catalog_item_block(item: LoraPromptGuidance, *, include_trigger: bool
     few-shot grounding. Without the trigger line for callers that add the trigger themselves.
     """
     lines = [f"### {item.name}"]
+    examples: list[str] = []
     for kind in _INCLUDED_KINDS:
-        lines.extend(_instruction_text(item.instructions, kind))
+        for text in _instruction_text(item.instructions, kind):
+            if text.startswith(_EXAMPLE_PREFIX):
+                examples.append(text.removeprefix(_EXAMPLE_PREFIX).strip())
+            else:
+                lines.append(text)
     trigger_instruction = _trigger_instruction(item) if include_trigger else None
     if trigger_instruction:
         lines.append(trigger_instruction)
-    if item.enhancement_examples:
+    examples.extend(item.enhancement_examples or [])
+    if examples:
         lines.append(_EXAMPLES_LABEL)
-        lines.extend(f"- {example}" for example in item.enhancement_examples)
+        lines.extend(f"- {example}" for example in examples)
     return "\n".join(lines)
 
 
@@ -420,6 +430,7 @@ def build_lora_enhancement_system_prompt(loras: Sequence[LoraPromptGuidance]) ->
         "Include every listed trigger word exactly as written, respecting its placement rule. "
         "Blend the LoRAs' styles/subjects into one coherent prompt — don't just concatenate "
         "them. Keep the user's original subject and intent; add only what the LoRAs need. "
+        "The video has sound, so end with what is heard: ambience and the sounds of the action. "
         + _OUTPUT_FORMAT_INSTRUCTION
     )
     blocks = [render_catalog_item_block(lora) for lora in loras]
@@ -517,6 +528,9 @@ def build_template_fill_system_prompt(item: LoraCatalogItem) -> str:
         "only supply the missing pieces.",
         f"Respond with ONLY a JSON object with exactly these keys: {placeholder_names}. "
         "No markdown, no code fences, no commentary — valid JSON only.",
+        f"The fixed structure is: {item.prompt_template.template}",
+        "Each value replaces only its {name} in that structure. Never repeat the structure's "
+        "fixed words, such as its trigger phrase, inside a value.",
     ]
     for name in placeholder_names:
         placeholder = item.prompt_template.placeholders[name]

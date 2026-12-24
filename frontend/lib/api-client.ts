@@ -676,6 +676,10 @@ export function createApiClient(fetchImpl: BackendFetch) {
 
     reorderGenerationQueue: makeEndpointClient(fetchImpl, '/api/generation-queue/reorder', 'post'),
 
+    pauseGenerationQueue: makeEndpointClient(fetchImpl, '/api/generation-queue/pause', 'post'),
+
+    resumeGenerationQueue: makeEndpointClient(fetchImpl, '/api/generation-queue/resume', 'post'),
+
     clearGenerationQueueDone: makeEndpointClient(
       fetchImpl,
       '/api/generation-queue/done/clear',
@@ -687,6 +691,19 @@ export function createApiClient(fetchImpl: BackendFetch) {
       '/api/generation-queue/failed/clear',
       'post',
     ),
+
+    runQueuedGenerationNow(
+      generationId: string,
+    ): Promise<EndpointResult<'/api/generation-queue/queued/{generation_id}/run-now', 'post'>> {
+      return requestEndpointResult(
+        fetchImpl,
+        '/api/generation-queue/queued/{generation_id}/run-now',
+        'post',
+        [] as const,
+        undefined,
+        `/api/generation-queue/queued/${generationId}/run-now`,
+      )
+    },
 
     markGenerationQueueDoneSeen(
       generationId: string,

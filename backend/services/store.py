@@ -92,9 +92,18 @@ class Store(CalibrationStore, Protocol):
         contract_version: int = 1,
         generation_id: str | None = None,
         lane: str = LOCAL_LANE,
-    ) -> GenerationRecord: ...
-    def has_queued(self, lane: str = LOCAL_LANE) -> bool: ...
-    def claim_next_queued(self, lane: str = LOCAL_LANE) -> GenerationRecord | None: ...
+        ahead_of_other_features: bool = False,
+    ) -> GenerationRecord:
+        """`ahead_of_other_features` puts the job before the waiting jobs of every other feature."""
+        ...
+    def has_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> bool: ...
+    def claim_next_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> GenerationRecord | None:
+        """With only_ids, the other queued jobs are ignored. An empty one matches no job."""
+        ...
     def dashboard(
         self,
         *,

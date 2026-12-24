@@ -26,7 +26,7 @@ import {
   MsrStyleField,
   MsrVoiceDescriptionBox,
 } from "./MsrDescriptionBox";
-import { MsrImageChips } from "./MsrImageChips";
+import MsrScriptEditor from "./MsrScriptEditor";
 import { msrImageAssetAction } from "./createWithAiImageActions";
 import {
   DEFAULT_MSR_ROLE,
@@ -48,6 +48,7 @@ import { orderVideoSettingsOptionFields } from "./fields/optionControlPresentati
 import { getVideoOptionIcon } from "./fields/videoOptionIcons";
 import type { MsrRole, MsrSlot } from "./msrDescriptions";
 import { ResultFrame } from "./results/ResultFrame";
+import type { AssetRef } from "./types";
 import { useStillsIcLoraForm } from "./useStillsIcLoraForm";
 
 /** The packaged stills that fill an empty form: subjects 1 to 3, then the scene. */
@@ -59,6 +60,14 @@ const SEED_IDS = [
 ] as const;
 /** The packaged voice of subject 2. */
 const AUDIO_SEED_IDS = ["msr-owl-voice"] as const;
+
+/** The images the script can name: the subjects with an image in order, then the scene. */
+function msrScriptImages(values: IcLoraMsrValues): AssetRef[] {
+  return [
+    ...values.subjects.flatMap((subject) => (subject.image ? [subject.image] : [])),
+    ...(values.scene ? [values.scene] : []),
+  ];
+}
 
 /** The counter shows from here, so it does not crowd a short script. */
 const SCRIPT_COUNTER_FROM = MSR_MAX_TEXT_CHARS * 0.9;
@@ -153,16 +162,16 @@ function msrPresentation(
           <FillDescriptionsButton {...describeProps(values, patchValues, "fill")} />
         </>
       ) : null,
-    textareaHeader: ({ fieldId, values, insertText }) =>
+    renderTextarea: ({ fieldId, label, values, value, setText, readOnly, placeholder, className }) =>
       fieldId === "prompt" ? (
-        <MsrImageChips
-          images={[
-            ...values.subjects.flatMap((subject) =>
-              subject.image ? [subject.image] : [],
-            ),
-            ...(values.scene ? [values.scene] : []),
-          ]}
-          insertText={insertText}
+        <MsrScriptEditor
+          value={value}
+          onChange={setText}
+          images={msrScriptImages(values)}
+          readOnly={readOnly}
+          placeholder={placeholder}
+          ariaLabel={label}
+          className={className}
         />
       ) : null,
     textareaAccessory: ({ fieldId, values, setText }) =>

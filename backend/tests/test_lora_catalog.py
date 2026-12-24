@@ -607,7 +607,7 @@ def test_shipped_vrgamedevgirl84_loras_have_ltx2_community_license():
     for item in vrg:
         assert item.license is not None, item.id
         assert item.license.name == "LTX-2 Community License"
-        assert item.license.url == "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        assert item.license.url == "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
 
 
 def test_shipped_cinemagraph_lora_requires_image_input():

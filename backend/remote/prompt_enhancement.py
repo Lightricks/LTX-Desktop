@@ -18,6 +18,7 @@ from api_types import (
     EnhanceMsrScriptRequest,
     EnhanceMsrScriptResponse,
     EnhancePromptRequest,
+    EnhanceProvider,
     ImagePreset,
     KeyframeRef,
     EnhancePromptResponse,
@@ -61,7 +62,7 @@ class RemoteEnhancePromptRequest(BaseModel):
     resolution: LTXVideoGenResolution | None = None
     videoAssetId: str | None = None
     replacedWindow: ReplacedWindow | None = None
-    provider: Literal["local", "api"] | None = None
+    provider: EnhanceProvider | None = None
     mediaType: Literal["video", "image"] = "video"
     preset: ImagePreset | None = None
 

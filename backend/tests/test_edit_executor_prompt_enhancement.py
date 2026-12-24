@@ -150,6 +150,9 @@ def _run(
         test_state.prompt_enhancement,
     )
     executor.fail_in_gpu_stage = fail_in_gpu_stage  # type: ignore[attr-defined]
+    # The app's own queue shares this database. Left running, it can claim the job first and run
+    # the real executor, so the stub below never sees it.
+    test_state.generation_queue.stop()
     generation = store.insert_generation(
         feature,
         {

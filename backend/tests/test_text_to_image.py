@@ -143,6 +143,40 @@ def test_create_refuses_any_image_input_so_edit_is_never_reachable(client, body)
     assert client.post(_CREATE, json=body).status_code == 422
 
 
+def _queued_ids(client) -> list[str]:
+    queue = client.get("/api/generation-queue").json()
+    return [entry["generation"]["id"] for entry in queue["queued"]]
+
+
+def _queue_video(test_state) -> str:
+    spec = {"params": {"prompt": "fox", "model": "ltx-2.5-fast"}, "inputs": {}}
+    return test_state._store.insert_generation("text-to-video", spec).id
+
+
+def test_a_new_local_image_waits_behind_the_queued_videos(
+    client, test_state, create_fake_model_files
+) -> None:
+    create_fake_model_files(include_zit=True)
+    client.post("/api/generation-queue/pause")
+    videos = [_queue_video(test_state), _queue_video(test_state)]
+
+    image = _create(client, provider="local").json()["id"]
+
+    assert _queued_ids(client) == [image, *videos]
+
+
+def test_a_second_image_starts_before_an_image_that_already_waits(
+    client, test_state, create_fake_model_files
+) -> None:
+    create_fake_model_files(include_zit=True)
+    client.post("/api/generation-queue/pause")
+    video = _queue_video(test_state)
+
+    images = [_create(client, provider="local").json()["id"] for _ in range(3)]
+
+    assert _queued_ids(client) == [*images, video]
+
+
 def test_fal_job_saves_one_png_as_an_image_asset(client, test_state, fake_services) -> None:
     _use_fal(test_state, fake_services)
 

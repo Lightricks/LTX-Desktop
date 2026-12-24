@@ -190,6 +190,7 @@ def test_state(tmp_path: Path, fake_services: FakeServices, parallel_lanes: bool
         a2v_pipeline_class=type(fake_services.a2v_pipeline),
         retake_pipeline_class=type(fake_services.retake_pipeline),
         prompt_enhancer_pipeline_class=type(fake_services.prompt_enhancer_pipeline),
+        qwen_prompt_enhancer=fake_services.qwen_enhancer,
         store=store,
         generation_executors={
             "text-to-image": TextToImageExecutor(image_renderer),

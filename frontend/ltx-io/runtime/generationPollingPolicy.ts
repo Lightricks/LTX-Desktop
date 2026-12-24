@@ -9,16 +9,25 @@ export const CLOSED_QUEUE_POLL_INTERVAL_MS = 10_000;
 export const GENERATION_ERROR_BACKOFF_START_MS = 2000;
 export const GENERATION_ERROR_BACKOFF_MAX_MS = 30_000;
 
+/**
+ * What a poll knows about its failures. `fetchFailureCount` is not here: React Query sets it to 0
+ * at the start of each poll, so it never counts more than one failed poll.
+ */
+export type PollErrorState = {
+  error: unknown;
+  dataUpdatedAt: number;
+  errorUpdatedAt: number;
+  errorUpdateCount: number;
+};
+
 export type ExploreGenerationPollingPolicy = {
   /** Live queue poll while it has work. Generation lists use GENERATION_LIST_POLL_INTERVAL_MS. */
   queueActiveIntervalMs: number;
-  errorBackoffMs: (failureCount: number) => number;
+  errorBackoffMs: (state: PollErrorState) => number;
 };
 
-export type GenerationPollQueryState = {
+export type GenerationPollQueryState = PollErrorState & {
   data: readonly Generation[] | undefined;
-  error: unknown;
-  fetchFailureCount: number;
 };
 
 export const GENERATION_POLLING_QUERY_OPTIONS = {
@@ -27,11 +36,16 @@ export const GENERATION_POLLING_QUERY_OPTIONS = {
   refetchIntervalInBackground: false,
 } as const;
 
-export function generationErrorBackoffMs(failureCount: number): number {
-  const attempt = Math.max(1, failureCount);
-  return Math.min(
-    GENERATION_ERROR_BACKOFF_MAX_MS,
-    GENERATION_ERROR_BACKOFF_START_MS * 2 ** (attempt - 1),
+/**
+ * Waits as long as the polls fail already, so the wait grows with each failure. The error count is
+ * for the full life of the query. It keeps the first wait short when the last success is old.
+ */
+export function generationErrorBackoffMs(state: PollErrorState): number {
+  const failingForMs = state.errorUpdatedAt - state.dataUpdatedAt;
+  const doubledMs = GENERATION_ERROR_BACKOFF_START_MS * 2 ** (state.errorUpdateCount - 1);
+  return Math.max(
+    GENERATION_ERROR_BACKOFF_START_MS,
+    Math.min(GENERATION_ERROR_BACKOFF_MAX_MS, failingForMs, doubledMs),
   );
 }
 
@@ -51,7 +65,7 @@ export function generationRefetchInterval(
   keepPolling: boolean,
 ): number | false {
   if (state.error) {
-    return policy.errorBackoffMs(state.fetchFailureCount);
+    return policy.errorBackoffMs(state);
   }
   if (keepPolling) {
     return GENERATION_LIST_POLL_INTERVAL_MS;
@@ -63,10 +77,8 @@ export function generationRefetchInterval(
   return rows.some(isInFlightGeneration) ? GENERATION_LIST_POLL_INTERVAL_MS : false;
 }
 
-export type QueuePollQueryState = {
+export type QueuePollQueryState = PollErrorState & {
   data?: { active: readonly unknown[]; queued: readonly unknown[] } | undefined;
-  error: unknown;
-  fetchFailureCount: number;
 };
 
 /**
@@ -86,12 +98,12 @@ export function queueRefetchInterval(
     return state.error
       ? Math.max(
           CLOSED_QUEUE_POLL_INTERVAL_MS,
-          policy.errorBackoffMs(state.fetchFailureCount),
+          policy.errorBackoffMs(state),
         )
       : CLOSED_QUEUE_POLL_INTERVAL_MS;
   }
   if (state.error) {
-    return policy.errorBackoffMs(state.fetchFailureCount);
+    return policy.errorBackoffMs(state);
   }
   const { data } = state;
   if (data && data.active.length === 0 && data.queued.length === 0) {

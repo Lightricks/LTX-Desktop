@@ -57,7 +57,7 @@ describe('home external links', () => {
     })
 
     const licenseUrl =
-      'https://github.com/Lightricks/LTX-2/blob/main/LICENSE'
+      'https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2'
     openExternalBrowserUrl(licenseUrl)
     await Promise.resolve()
 

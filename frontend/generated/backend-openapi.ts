@@ -782,6 +782,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/generation-queue/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Pause Generation Queue */
+        post: operations["route_pause_generation_queue_api_generation_queue_pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/generation-queue/queued/{generation_id}/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Run Queued Generation Now */
+        post: operations["route_run_queued_generation_now_api_generation_queue_queued__generation_id__run_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/generation-queue/reorder": {
         parameters: {
             query?: never;
@@ -793,6 +827,23 @@ export interface paths {
         put?: never;
         /** Route Reorder Generation Queue */
         post: operations["route_reorder_generation_queue_api_generation_queue_reorder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/generation-queue/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Route Resume Generation Queue */
+        post: operations["route_resume_generation_queue_api_generation_queue_resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2002,6 +2053,8 @@ export interface components {
             geminiApiKey?: string | null;
             /** Geminimodel */
             geminiModel?: string | null;
+            /** Localpromptenhancer */
+            localPromptEnhancer?: ("gemma" | "qwen") | null;
             /** Lockedseed */
             lockedSeed?: number | null;
             /** Ltxapikey */
@@ -2955,7 +3008,7 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            provider: "local" | "api";
+            provider: "local" | "qwen" | "api";
             /** Sceneassetid */
             sceneAssetId?: string | null;
             /** Subjectassetids */
@@ -3356,7 +3409,7 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            provider: "local" | "api";
+            provider: "local" | "qwen" | "api";
             /** Roles */
             roles?: ("character" | "object")[] | null;
             /** Script */
@@ -3424,7 +3477,7 @@ export interface components {
              * @default local
              * @enum {string}
              */
-            provider: "local" | "api";
+            provider: "local" | "qwen" | "api";
             replacedWindow?: components["schemas"]["ReplacedWindow"] | null;
             /** Resolution */
             resolution?: ("270p" | "360p" | "540p" | "720p" | "1080p" | "1440p" | "2160p") | null;
@@ -6099,7 +6152,7 @@ export interface components {
              * Defaultprovider
              * @enum {string}
              */
-            defaultProvider: "local" | "api";
+            defaultProvider: "local" | "qwen" | "api";
             /** Exploreautoenhanceprompts */
             exploreAutoEnhancePrompts: boolean;
             /** Hasgeminiapikey */
@@ -6117,6 +6170,11 @@ export interface components {
             nagUnavailableReasonByFeature?: {
                 [key: string]: string;
             };
+            /**
+             * Qwenenhancementsupported
+             * @default false
+             */
+            qwenEnhancementSupported: boolean;
             /** Showmanualenhance */
             showManualEnhance: boolean;
             /**
@@ -6159,6 +6217,11 @@ export interface components {
             /** Input Assets */
             input_assets: components["schemas"]["Asset"][];
             progress?: components["schemas"]["QueueProgress"] | null;
+            /**
+             * Runs During Pause
+             * @default false
+             */
+            runs_during_pause: boolean;
         };
         /**
          * QueueProgress
@@ -6184,6 +6247,11 @@ export interface components {
             done?: components["schemas"]["QueueEntry"][];
             /** Failed */
             failed?: components["schemas"]["QueueEntry"][];
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
             /** Queued */
             queued: components["schemas"]["QueueEntry"][];
             /** Unseen Ids */
@@ -6437,6 +6505,12 @@ export interface components {
              * @default false
              */
             hasLtxApiKey: boolean;
+            /**
+             * Localpromptenhancer
+             * @default gemma
+             * @enum {string}
+             */
+            localPromptEnhancer: "gemma" | "qwen";
             /**
              * Lockedseed
              * @default 42
@@ -9013,6 +9087,84 @@ export interface operations {
             };
         };
     };
+    route_pause_generation_queue_api_generation_queue_pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueSnapshot"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_run_queued_generation_now_api_generation_queue_queued__generation_id__run_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueSnapshot"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
     route_reorder_generation_queue_api_generation_queue_reorder_post: {
         parameters: {
             query?: never;
@@ -9025,6 +9177,44 @@ export interface operations {
                 "application/json": components["schemas"]["ReorderGenerationQueueRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueSnapshot"];
+                };
+            };
+            /** @description Client Error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+            /** @description Server Error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPErrorResponse"];
+                };
+            };
+        };
+    };
+    route_resume_generation_queue_api_generation_queue_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

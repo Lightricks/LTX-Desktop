@@ -27,6 +27,7 @@ import {
   type EnhanceKeyframe,
   assetIdOf,
   enhanceImageAssetId,
+  enhanceLastImageAssetId,
   enhanceKeyframeFields,
   hasManualEnhanceInput,
   isEnhanceSourceCurrent,
@@ -157,9 +158,10 @@ export function useManualEnhance({
   } = useExploreRuntime();
   const {
     hasGeminiApiKey,
-    hasLocalTextEncoder,
     enhanceProvider,
+    enhanceProviderReady,
     canToggleEnhanceProvider,
+    enhanceProviderOptions,
     showManualEnhance: providerShowsManualEnhance,
     setEnhanceProvider,
     status,
@@ -208,12 +210,17 @@ export function useManualEnhance({
     const imageAssetId = enhanceImageAssetId({
       featureId,
       isIcLoraRecipe: isIcLoraRecipeId(featureId),
+      isLoraRecipe: isLoraRecipeId(featureId),
       startFrame: values.startFrame,
       video: values.video,
       image: values.image,
     });
-    const lastImageAssetId =
-      featureId === "image-to-video" ? values.endFrame?.assetId : undefined;
+    const lastImageAssetId = enhanceLastImageAssetId({
+      featureId,
+      isLoraRecipe: isLoraRecipeId(featureId),
+      startFrame: values.startFrame,
+      endFrame: values.endFrame,
+    });
     const panelAssetIds = panelImageAssetIds({
       isSheetRecipe: isIcLoraSheetRecipeId(featureId),
       images: values.images,
@@ -349,7 +356,7 @@ export function useManualEnhance({
     hasEnhanceInput &&
     !isCreating &&
     !isEnhancing &&
-    (enhanceProvider === "api" ? hasGeminiApiKey : hasLocalTextEncoder);
+    enhanceProviderReady;
 
   const enhanceBlockedByMissingGeminiKey = isEnhanceBlockedByMissingGeminiKey({
     enhanceAvailableForMode: showManualEnhance,
@@ -376,6 +383,7 @@ export function useManualEnhance({
     promptProvenance,
     enhanceProvider,
     canToggleEnhanceProvider,
+    enhanceProviderOptions,
     setEnhanceProvider,
     nagUnavailableReason,
     showNagStrengthControls,

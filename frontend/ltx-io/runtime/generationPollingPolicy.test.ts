@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { QueryClient } from "@tanstack/react-query";
+
 import type { Generation } from "../lib/resultsFeedModel.ts";
 import {
   DESKTOP_QUEUE_POLL_INTERVAL_MS,
   DESKTOP_GENERATION_POLLING_POLICY,
   GENERATION_ERROR_BACKOFF_MAX_MS,
-  GENERATION_ERROR_BACKOFF_START_MS,
   CLOSED_QUEUE_POLL_INTERVAL_MS,
   GENERATION_LIST_POLL_INTERVAL_MS,
   GENERATION_POLLING_QUERY_OPTIONS,
   IDLE_QUEUE_POLL_INTERVAL_MS,
-  generationErrorBackoffMs,
   generationRefetchInterval,
   queueRefetchInterval,
   REMOTE_QUEUE_POLL_INTERVAL_MS,
@@ -22,9 +22,19 @@ function row(status: Generation["status"]): Generation {
   return { id: status, status } as Generation;
 }
 
+const NO_FAILURE = { error: null, dataUpdatedAt: 0, errorUpdatedAt: 0, errorUpdateCount: 0 };
+
+/** The state after `count` failed polls and no success. */
+const failure = (count: number) => ({
+  error: new Error("offline"),
+  dataUpdatedAt: 0,
+  errorUpdatedAt: 1_000_000,
+  errorUpdateCount: count,
+});
+
 describe("host generation poll intervals", () => {
   it("polls the generation list every 10s on Desktop and Remote while a generation is in flight", () => {
-    const running = { data: [row("running")], error: null, fetchFailureCount: 0 };
+    const running = { data: [row("running")], ...NO_FAILURE };
 
     assert.equal(
       generationRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, running, false),
@@ -37,7 +47,7 @@ describe("host generation poll intervals", () => {
   });
 
   it("uses the list interval while keepPolling even if the list is idle", () => {
-    const idle = { data: [row("succeeded")], error: null, fetchFailureCount: 0 };
+    const idle = { data: [row("succeeded")], ...NO_FAILURE };
 
     assert.equal(
       generationRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, idle, true),
@@ -51,20 +61,44 @@ describe("host generation poll intervals", () => {
 });
 
 describe("generation error backoff", () => {
-  it("starts at 2s and doubles until the 30s cap", () => {
-    assert.equal(generationErrorBackoffMs(1), GENERATION_ERROR_BACKOFF_START_MS);
-    assert.equal(generationErrorBackoffMs(2), 4000);
-    assert.equal(generationErrorBackoffMs(3), 8000);
-    assert.equal(generationErrorBackoffMs(4), 16_000);
-    assert.equal(generationErrorBackoffMs(5), GENERATION_ERROR_BACKOFF_MAX_MS);
-    assert.equal(generationErrorBackoffMs(12), GENERATION_ERROR_BACKOFF_MAX_MS);
+  it("repeats a poll every 2 s however many times it failed", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    let offline = false;
+    const client = new QueryClient();
+    const query = client.getQueryCache().build(client, {
+      queryKey: ["queue"],
+      retry: false,
+      networkMode: "always",
+      queryFn: async () => {
+        if (offline) throw new Error("offline");
+        return { active: [{}], queued: [] };
+      },
+    });
+    const poll = async () => {
+      await query.fetch().catch(() => {});
+      const wait = queueRefetchInterval(REMOTE_GENERATION_POLLING_POLICY, query.state, true);
+      t.mock.timers.tick(Number(wait));
+      return wait;
+    };
+    const waitsWhileOffline = async (polls: number) => {
+      offline = true;
+      const waits = [];
+      for (let count = 0; count < polls; count += 1) waits.push(await poll());
+      offline = false;
+      return waits;
+    };
+
+    const growing = [2000, 4000, 8000, 16_000, 30_000, 30_000];
+    assert.deepEqual(await waitsWhileOffline(6), growing);
+    assert.equal(await poll(), REMOTE_QUEUE_POLL_INTERVAL_MS);
+    // The error count of the query stays high after a success. The wait must start again at 2 s.
+    assert.deepEqual(await waitsWhileOffline(6), growing);
   });
 
   it("backs off on query errors instead of using the active interval", () => {
     const failed = {
       data: [row("running")],
-      error: new Error("offline"),
-      fetchFailureCount: 3,
+      ...failure(3),
     };
 
     assert.equal(
@@ -82,10 +116,9 @@ describe("generation idle stop", () => {
   it("stops when there is no in-flight row and create is not keeping the poll alive", () => {
     const idle = {
       data: [row("succeeded"), row("failed")],
-      error: null,
-      fetchFailureCount: 0,
+      ...NO_FAILURE,
     };
-    const empty = { data: [] as Generation[], error: null, fetchFailureCount: 0 };
+    const empty = { data: [] as Generation[], ...NO_FAILURE };
 
     assert.equal(
       generationRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, idle, false),
@@ -102,7 +135,7 @@ describe("generation idle stop", () => {
   });
 
   it("keeps polling before the first successful snapshot", () => {
-    const pending = { data: undefined, error: null, fetchFailureCount: 0 };
+    const pending = { data: undefined, ...NO_FAILURE };
 
     assert.equal(
       generationRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, pending, false),
@@ -123,8 +156,8 @@ describe("generation polling focus and background options", () => {
 });
 
 describe("open queue panel polling", () => {
-  const empty = { error: null, fetchFailureCount: 0 };
-  const pending = { error: null, fetchFailureCount: 0 };
+  const empty = { ...NO_FAILURE };
+  const pending = { ...NO_FAILURE };
 
   it("polls the queue while the panel is open, including an empty queue", () => {
     assert.equal(
@@ -138,9 +171,9 @@ describe("open queue panel polling", () => {
   });
 
   it("slows down once a loaded queue has nothing active or queued", () => {
-    const loadedEmpty = { data: { active: [], queued: [] }, error: null, fetchFailureCount: 0 };
-    const running = { data: { active: [{}], queued: [] }, error: null, fetchFailureCount: 0 };
-    const waiting = { data: { active: [], queued: [{}] }, error: null, fetchFailureCount: 0 };
+    const loadedEmpty = { data: { active: [], queued: [] }, ...NO_FAILURE };
+    const running = { data: { active: [{}], queued: [] }, ...NO_FAILURE };
+    const waiting = { data: { active: [], queued: [{}] }, ...NO_FAILURE };
 
     assert.equal(
       queueRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, loadedEmpty, true),
@@ -185,8 +218,8 @@ describe("open queue panel polling", () => {
   });
 
   it("backs off background watchers too, but never faster than their normal rate", () => {
-    const early = { error: new Error("offline"), fetchFailureCount: 1 };
-    const late = { error: new Error("offline"), fetchFailureCount: 5 };
+    const early = { ...failure(1) };
+    const late = { ...failure(5) };
 
     assert.equal(
       queueRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, early, false),
@@ -199,7 +232,7 @@ describe("open queue panel polling", () => {
   });
 
   it("backs off on query errors instead of using the open-panel interval", () => {
-    const failed = { error: new Error("offline"), fetchFailureCount: 3 };
+    const failed = { ...failure(3) };
 
     assert.equal(
       queueRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, failed, true),

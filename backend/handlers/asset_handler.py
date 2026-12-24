@@ -45,8 +45,9 @@ _MEDIA_ERROR_STATUS = {
 
 
 class AssetHandler:
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, *, on_deleted: Callable[[str], None]) -> None:
         self._db = store
+        self._on_deleted = on_deleted
 
     def ingest_asset(self, req: IngestAssetRequest) -> Asset:
         try:
@@ -132,6 +133,7 @@ class AssetHandler:
             raise HTTPError(409, "INVALID_GENERATION_STATUS") from exc
         if not deleted:
             raise HTTPError(404, "ASSET_NOT_FOUND")
+        self._on_deleted(asset_id)
 
     def trim_audio(self, asset_id: str, req: TrimMediaRequest) -> Asset:
         if req.endSec <= req.startSec:

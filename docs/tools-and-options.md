@@ -77,7 +77,7 @@ LoRA tools add **Style strength** (0 to 3) and, when a LoRA offers more than one
 
 LTX models work best with long, detailed prompts that describe the scene, the motion, and (for LTX 2.5) the sound. Prompt enhancement rewrites a short prompt into that style before the model sees it. This section covers local generation. The API has its own switch in **Settings > General > Generation** (see [API keys, cost, and privacy](api-keys-and-privacy.md)).
 
-The **Auto-enhance on local generation** switch is in **Settings > General > Generation**. It is **ON** by default. It applies to Text to Video, Image to Video, Audio to Video, and the LoRA and IC-LoRA tools. Retake and Extend never rewrite the prompt.
+The **Auto-enhance on local generation** switch is in **Settings > General > Generation**. It is **ON** by default. It applies to Text to Video, Image to Video, Audio to Video, Retake, Extend, image generation, and the LoRA and IC-LoRA tools. Motion Track Control and Multiple Subject Reference use the prompt as typed.
 
 | | Auto-enhance **ON** | Auto-enhance **OFF** |
 | --- | --- | --- |
@@ -97,6 +97,7 @@ The **Auto-enhance on local generation** switch is in **Settings > General > Gen
 **With auto-enhance OFF**, the prompt goes to the model as typed. This gives you full control over the exact words. The **Enhance** button appears next to the prompt field, and only when auto-enhance is OFF. Notes:
 
 - **Enhance** needs a prompt or a start frame.
-- Use the **Enhance via** menu to choose the provider: **Local Gemma** (needs the local prompt enhancer) or **Gemini API** (needs a Gemini API key).
+- Use the **Enhance via** menu to choose the provider: **Local (Gemma)** (needs the local prompt enhancer), **Local (Qwen)** (shows once the assistant's Qwen 3.5 9B is downloaded), or **Gemini API** (needs a Gemini API key). Picking a local model also makes it the local default.
+- **Settings > General > Use Qwen for local Enhance** picks which local model runs where there is no menu: auto-enhance on Generate, image prompt rewrites, and the phone remote's default. While Qwen is not downloaded, Gemma runs.
 - The rewritten text replaces the prompt in the field, and the earlier text stays in the prompt history. You can edit the result before you generate. Generation uses the text as it stands.
 - Click **Enhance** again to get a different rewrite.

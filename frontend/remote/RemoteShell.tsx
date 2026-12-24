@@ -10,6 +10,7 @@ import {
   shellPageHeaderSlot,
 } from "@/lib/home-shell";
 import { GenerationQueuePanel } from "@/ltx-io/components/GenerationQueue/GenerationQueuePanel";
+import { QueuePausedBanner } from "@/ltx-io/components/GenerationQueue/QueuePausedBanner";
 import { QuickSearchProvider } from "@/ltx-io/components/QuickSearch/QuickSearchContext";
 import { RemoteLtxioQuickSearch } from "@/ltx-io/components/QuickSearch/RemoteLtxioQuickSearch";
 import { useExploreRuntime } from "@/ltx-io/runtime/ExploreRuntime";
@@ -70,6 +71,7 @@ export function RemoteShell() {
           </main>
         </div>
       </div>
+      <QueuePausedBanner api={api} generationPolling={generationPolling} />
     </QuickSearchProvider>
   );
 }

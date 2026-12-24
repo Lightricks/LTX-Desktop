@@ -23,6 +23,8 @@ import {
 import { AssetsMoveOverlay } from './settings/AssetsMoveOverlay'
 import { SettingsScreen } from './SettingsModal'
 import { UpdateAvailableModal } from './UpdateAvailableModal'
+import { QueuePausedBanner } from '../ltx-io/components/GenerationQueue/QueuePausedBanner'
+import { DESKTOP_GENERATION_POLLING_POLICY } from '../ltx-io/runtime/generationPollingPolicy'
 import { LtxioToastHost } from '../ltx-io/components/shared/Toast/LtxioToastHost'
 import { showSuccessToast } from '../ltx-io/components/shared/Toast/toastService'
 
@@ -290,15 +292,15 @@ export function AppShell() {
       },
       {
         keyType: 'fal',
-        title: 'FAL AI',
+        title: 'fal',
         description: 'Required to generate or edit images with Z Image Turbo.',
         required: apiGatewayRequest.requiredKeys.includes('fal'),
         isConfigured: settings.hasFalApiKey,
-        inputLabel: 'FAL AI API key',
-        placeholder: 'Enter your FAL AI API key...',
+        inputLabel: 'fal API key',
+        placeholder: 'Enter your fal API key...',
         onSave: saveFalApiKey,
         onGetKey: () => window.electronAPI.openFalApiKeyPage(),
-        getKeyLabel: 'Get FAL API key',
+        getKeyLabel: 'Get fal API key',
       },
     ]
 
@@ -345,7 +347,15 @@ export function AppShell() {
   return (
     <AppChromeContext.Provider value={chromeControls}>
     <div className="relative h-screen w-screen">
-      <Outlet />
+      <div className="flex h-full flex-col">
+        <div className="min-h-0 flex-1">
+          <Outlet />
+        </div>
+        <QueuePausedBanner
+          api={ApiClient}
+          generationPolling={DESKTOP_GENERATION_POLLING_POLICY}
+        />
+      </div>
 
       <LogViewer isOpen={isLogViewerOpen} onClose={() => setIsLogViewerOpen(false)} />
       <ApiGatewayModal

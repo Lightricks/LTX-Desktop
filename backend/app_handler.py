@@ -6,7 +6,7 @@ import asyncio
 import logging
 import os
 import threading
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,6 +61,7 @@ from services.interfaces import (
     LTXAPIClient,
     ModelDownloader,
     PoseProcessorPipeline,
+    LocalPromptEnhancer,
     PromptEnhancerPipeline,
     TaskRunner,
     TextEncoder,
@@ -77,6 +78,7 @@ from services.generation_queue.dispatcher import QueueDispatcher
 from services.generation_queue.lane_sessions import LaneJobSession
 from services.generation_queue.lane_slots import CountingLaneSlot
 from services.generation_queue.lanes import FAL_LANE_SPEC, LOCAL_LANE_SPEC, LaneRegistry, LaneSpec
+from services.generation_queue.pause import QUEUE_STATE_FILENAME, QueuePause
 from services.generation_queue.runner import QueueRunner
 from services.generation_queue.sessions import LocalJobSession
 from services.features.video import (
@@ -114,6 +116,11 @@ from services.features.lora_recipes import (
 )
 from services.generation_queue.types import GenerationExecutor
 from services.prompt_enhancer_pipeline.gemini_prompt_enhancer_pipeline import GeminiPromptEnhancerPipeline
+from handlers.prompt_enhancement_handler import local_enhancer_name
+from services.prompt_enhancer_pipeline.qwen_prompt_enhancer_pipeline import (
+    QWEN_ENHANCE_MODEL,
+    QwenPromptEnhancerPipeline,
+)
 from inference.msr.msr_pipeline_protocol import MsrPipelineLike
 from state.app_state_types import AppState, TextEncoderState
 
@@ -149,6 +156,7 @@ class AppHandler:
         generation_executors: Mapping[str, GenerationExecutor] | None = None,
         assistant_provider: AssistantProvider | None = None,
         assistant_models: LocalAssistantModels | None = None,
+        qwen_prompt_enhancer: LocalPromptEnhancer | None = None,
         url_downloader: UrlDownloader | None = None,
         msr_pipeline_class: type[MsrPipelineLike] | None = None,
     ) -> None:
@@ -305,6 +313,14 @@ class AppHandler:
             lora_catalog_provider=lora_catalog_provider,
             prompt_enhancer_pipeline_class=prompt_enhancer_pipeline_class,
             gemini_pipeline=GeminiPromptEnhancerPipeline(http),
+            qwen_enhancer=qwen_prompt_enhancer or QwenPromptEnhancerPipeline(
+                lambda: self.assistant_runtime.serve(
+                    QWEN_ENHANCE_MODEL,
+                    local_assistant_models.path(QWEN_ENHANCE_MODEL),
+                    projector=local_assistant_models.projector_path(QWEN_ENHANCE_MODEL),
+                )
+            ),
+            assistant_models=local_assistant_models,
             config=config,
         )
 
@@ -548,23 +564,25 @@ class AppHandler:
         settings = self.state.app_settings
         model_id = self._queued_local_model_id(generation)
         # An image rewrite has its own rule (no local Gemma when API-only), kept in one place.
-        local_enhancer_root = (
-            self.prompt_enhancement.local_image_enhancer_root()
+        local_enhancer = (
+            self.prompt_enhancement.local_image_enhancer()
             if generation.feature == TEXT_TO_IMAGE_FEATURE
-            else self.text.resolve_prompt_enhancer_root_if_downloaded(model_id)
+            else self.prompt_enhancement.local_video_enhancer(model_id)
         )
         return QueuedEnhancement(
             explore_auto_enhance_prompts=settings.explore_auto_enhance_prompts,
             prompt_enhancer_enabled=settings.prompt_enhancer_enabled,
             use_local_encoding=self.text.should_use_local_encoding(model_id),
-            local_enhancer_available=local_enhancer_root is not None,
+            local_enhancer=local_enhancer_name(local_enhancer),
             gemini_video_enhance=self.prompt_enhancement.gemini_video_enhance_enabled(),
         )
 
     def _high_res_video_to_video_enabled(self) -> bool:
         return self.feature_flags.get_flags().highResVideoToVideo
 
-    def _lane_runner(self, store: Store, lane: LaneSpec) -> QueueRunner:
+    def _lane_runner(
+        self, store: Store, lane: LaneSpec, startable_ids: Callable[[], Collection[str] | None]
+    ) -> QueueRunner:
         if lane.id == LOCAL_LANE:
             return QueueRunner(
                 db=store,
@@ -576,6 +594,7 @@ class AppHandler:
                 enhancement_policy=self._queued_enhancement_policy,
                 gpu_info=self.gpu_info,
                 checkpoint_drive_type=self.config.checkpoint_drive_type,
+                startable_ids=startable_ids,
             )
         return QueueRunner(
             db=store,
@@ -602,18 +621,22 @@ class AppHandler:
         self.calibration.bind(store)
         if self._queued_asset_resolver is not None:
             self._queued_asset_resolver.bind(store)
+        # Only the local lane reads it: a provider job does not use the GPU, so a pause
+        # does not hold it.
+        queue_pause = QueuePause(self.config.app_data_dir / QUEUE_STATE_FILENAME)
         self.generation_queue = QueueDispatcher(
-            [self._lane_runner(store, lane) for lane in self._lanes.lanes],
+            [
+                self._lane_runner(store, lane, queue_pause.startable_ids)
+                for lane in self._lanes.lanes
+            ],
             checkpoint_drive_type=self.config.checkpoint_drive_type,
-        )
-        self.assets = AssetHandler(
-            store=store,
         )
         self.queued_generations = QueuedGenerationHandler(
             store=store,
             executor_registry=self.executor_registry,
             derive_local_a2v=self.video_generation.derive_local_a2v_params,
             queue_control=self.generation_queue,
+            queue_pause=queue_pause,
             config=self.config,
             lora_catalog_provider=self._lora_catalog_provider,
             state=self.state,
@@ -629,6 +652,10 @@ class AppHandler:
             high_res_enabled=self._high_res_video_to_video_enabled,
             should_use_local_encoding=self.text.should_use_local_encoding,
             image_generation_status=self.image_generation.get_status,
+        )
+        self.assets = AssetHandler(
+            store=store,
+            on_deleted=self.queued_generations.forget_deleted_asset,
         )
         self.assistant = AssistantHandler(
             state=self.state, lock=self._lock, provider=self._assistant_provider, store=store,
@@ -671,6 +698,7 @@ class ServiceBundle:
     generation_executors: Mapping[str, GenerationExecutor] | None = None
     assistant_provider: AssistantProvider | None = None
     assistant_models: LocalAssistantModels | None = None
+    qwen_prompt_enhancer: LocalPromptEnhancer | None = None
     # None leaves URL import off. The real bundle supplies the downloader.
     url_downloader: UrlDownloader | None = None
     # None loads LTXMsrPipeline lazily on the first MSR job. Tests inject a fake.
@@ -775,6 +803,7 @@ def build_initial_state(
         generation_executors=bundle.generation_executors,
         assistant_provider=bundle.assistant_provider,
         assistant_models=bundle.assistant_models,
+        qwen_prompt_enhancer=bundle.qwen_prompt_enhancer,
         url_downloader=bundle.url_downloader,
         msr_pipeline_class=bundle.msr_pipeline_class,
     )

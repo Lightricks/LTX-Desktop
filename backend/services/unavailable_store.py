@@ -122,13 +122,18 @@ class UnavailableStore:
         contract_version: int = 1,
         generation_id: str | None = None,
         lane: str = LOCAL_LANE,
+        ahead_of_other_features: bool = False,
     ) -> GenerationRecord:
         _unavailable()
 
-    def has_queued(self, lane: str = LOCAL_LANE) -> bool:
+    def has_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> bool:
         _unavailable()
 
-    def claim_next_queued(self, lane: str = LOCAL_LANE) -> GenerationRecord | None:
+    def claim_next_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> GenerationRecord | None:
         _unavailable()
 
     def dashboard(

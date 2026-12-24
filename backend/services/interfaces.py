@@ -13,7 +13,7 @@ from services.image_generation_pipeline.image_generation_pipeline import ImageGe
 from services.ltx_api_client.ltx_api_client import LTXAPIClient
 from services.model_downloader.model_downloader import ModelDownloader
 from services.pose_processor_pipeline.pose_processor_pipeline import PoseProcessorPipeline
-from services.prompt_enhancer_pipeline.prompt_enhancer_pipeline import PromptEnhancerPipeline
+from services.prompt_enhancer_pipeline.prompt_enhancer_pipeline import LocalPromptEnhancer, PromptEnhancerPipeline
 from services.services_utils import JSONScalar, JSONValue
 from services.task_runner.task_runner import TaskRunner
 from services.text_encoder.text_encoder import TextEncoder
@@ -41,5 +41,6 @@ __all__ = [
     "ImageGenerationPipeline",
     "LTXAPIClient",
     "TextEncoder",
+    "LocalPromptEnhancer",
     "PromptEnhancerPipeline",
 ]

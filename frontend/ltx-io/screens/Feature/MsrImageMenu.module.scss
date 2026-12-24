@@ -1,0 +1,39 @@
+@import "@ds/styles/themes/mixins.module.scss";
+
+.menu {
+  @include effect_style_shadow_elevation_medium;
+
+  position: absolute;
+  // Above the sticky Generate bar it may open over.
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  overflow-y: auto;
+  padding: var(--spacing-xxs);
+  border-radius: var(--radius-md);
+  background: var(--semantic-bg-secondary);
+}
+
+.option {
+  @include text_style_body_md;
+
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xxs) var(--spacing-sm);
+  border-radius: var(--radius-sm);
+  color: var(--semantic-fg-primary);
+  cursor: pointer;
+}
+
+.optionActive {
+  background: var(--semantic-bg-action-secondary-hover);
+}
+
+.thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}

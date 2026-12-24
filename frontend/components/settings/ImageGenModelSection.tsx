@@ -194,7 +194,7 @@ export function ImageGenModelSection({
   return (
     <SettingsSubsection
       title="Image models"
-      description="Local text-to-image generation in Gen Space and legacy image tools."
+      description="Local image generation with Create with AI and in Gen Space."
       descriptionClassName={contentStyles.apiKeysDescriptionLine}
       descriptionSize="sm"
     >

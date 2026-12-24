@@ -215,6 +215,7 @@ class RemoteQueueEntry(BaseModel):
     progress: QueueProgress | None = None
     cancellable: bool = True
     api_status: ApiActivityStatus | None = None
+    runs_during_pause: bool = False
 
 
 class RemoteQueueSnapshot(BaseModel):
@@ -225,6 +226,7 @@ class RemoteQueueSnapshot(BaseModel):
     done: list[RemoteQueueEntry] = Field(default_factory=list[RemoteQueueEntry])
     failed: list[RemoteQueueEntry] = Field(default_factory=list[RemoteQueueEntry])
     unseen_ids: list[str] = Field(default_factory=list[str])
+    paused: bool = False
 
 
 def to_remote_asset(
@@ -298,6 +300,7 @@ def to_remote_queue_entry(
         progress=entry.progress,
         cancellable=entry.cancellable,
         api_status=entry.api_status,
+        runs_during_pause=entry.runs_during_pause,
     )
 
 
@@ -336,6 +339,7 @@ def to_remote_queue_snapshot(
             for generation_id in snapshot.unseen_ids
             if generation_id in visible_done_ids
         ],
+        paused=snapshot.paused,
     )
 
 

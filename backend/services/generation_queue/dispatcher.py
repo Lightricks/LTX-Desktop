@@ -57,7 +57,7 @@ class QueueDispatcher:
                 return
 
     def lane_is_idle(self, lane_id: str) -> bool:
-        """True when the lane has no running job and no queued row. False when unsure."""
+        """True when no job of the lane runs or is about to start. False when unsure."""
         for runner in self._runners:
             if runner.lane.id == lane_id:
                 try:

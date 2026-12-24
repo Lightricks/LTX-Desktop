@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { resolveUsableEnhanceProvider } from "./enhance-provider.ts";
+import { defaultEnhanceProvider, isEnhanceProviderReady, resolveUsableEnhanceProvider } from "./enhance-provider.ts";
 
 describe("resolveUsableEnhanceProvider", () => {
   it("falls back from stored api to local when the Gemini key is gone", () => {
@@ -28,6 +28,19 @@ describe("resolveUsableEnhanceProvider", () => {
     );
   });
 
+  it("falls back from a stored Qwen to Gemma when Qwen is deleted", () => {
+    assert.equal(
+      resolveUsableEnhanceProvider({
+        preference: "qwen",
+        hasGeminiApiKey: true,
+        hasLocalTextEncoder: true,
+        hasQwen: false,
+        fallback: "api",
+      }),
+      "local",
+    );
+  });
+
   it("keeps the status default when nothing is stored", () => {
     assert.equal(
       resolveUsableEnhanceProvider({
@@ -37,6 +50,21 @@ describe("resolveUsableEnhanceProvider", () => {
         fallback: "api",
       }),
       "api",
+    );
+  });
+});
+
+describe("defaultEnhanceProvider", () => {
+  it("starts Gen Space on Qwen when Settings picks it over an installed Gemma", () => {
+    assert.equal(defaultEnhanceProvider({ hasLocalTextEncoder: true, hasQwen: true, localPromptEnhancer: "qwen" }), "qwen");
+  });
+});
+
+describe("isEnhanceProviderReady", () => {
+  it("lets Enhance run on Qwen when it is the only local model", () => {
+    assert.equal(
+      isEnhanceProviderReady("qwen", { hasGeminiApiKey: false, hasLocalTextEncoder: false, hasQwen: true }),
+      true,
     );
   });
 });

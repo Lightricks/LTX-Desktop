@@ -23,6 +23,7 @@ import { paths } from "@/paths";
 
 import { useAppSettings } from "../../contexts/AppSettingsContext";
 import { GEMINI_KEY_REQUIRED_SETTINGS_DETAIL } from "../../lib/enhance-gemini-key";
+import { enhanceProviderSettingsPatch } from "../../lib/enhance-provider";
 import {
   homeLayoutChrome,
   matchHomeShellEntry,
@@ -85,7 +86,7 @@ function DesktopHomeLayoutBody({
     () => ({
       ...createDesktopExploreRuntime(modelsVersion, {
         persistEnhanceProviderPreference: (provider) => {
-          updateSettings({ promptEnhancerProviderPreference: provider });
+          updateSettings(enhanceProviderSettingsPatch(provider));
         },
         autoEnhancePrompts: settings.exploreAutoEnhancePrompts,
         onGeminiKeyRequired: () => {

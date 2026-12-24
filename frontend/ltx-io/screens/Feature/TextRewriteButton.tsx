@@ -64,8 +64,7 @@ export function useTextRewrite<TData>({
       if (busyRef.current) liveRef.current.onBusyChange?.(false);
     };
   }, []);
-  const providerReady =
-    choice.enhanceProvider === "api" ? choice.hasGeminiApiKey : choice.hasLocalTextEncoder;
+  const providerReady = choice.enhanceProviderReady;
   const keyMissing = choice.enhanceProvider === "api" && !choice.hasGeminiApiKey;
   const canRun =
     canStart &&
@@ -143,6 +142,7 @@ export function TextRewriteButton<TData>({
         onProviderChange={
           choice.canToggleEnhanceProvider ? choice.setEnhanceProvider : undefined
         }
+        providerOptions={choice.enhanceProviderOptions}
       />
       {rewrite.error ? (
         <span className={formStyles.fieldError} role="alert">

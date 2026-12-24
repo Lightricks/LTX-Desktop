@@ -15,6 +15,8 @@ import contentStyles from './SettingsContent.module.scss'
 const QUEUE_POLL_MS = 3000
 const RUNNING_TOOLTIP =
   'Changing the assets folder restarts the app server. Wait for the running generation to finish.'
+const PAUSED_TOOLTIP =
+  'Changing the assets folder restarts the app server. Resume the queue or cancel the waiting generations first.'
 const CHECKING_TOOLTIP = 'Checking for running generations…'
 const UNKNOWN_TOOLTIP =
   'The app cannot check for running generations now. Changing the assets folder restarts the app server.'
@@ -32,7 +34,8 @@ function useChangeBlockedReason(): string | null {
   })
   // After a failed poll the query keeps its last data, so the error is checked first.
   if (isRunning || (!queue.isError && queue.data && queue.data.active.length + queue.data.queued.length > 0)) {
-    return RUNNING_TOOLTIP
+    // Nothing runs while the queue is paused, so a wait would not end.
+    return !isRunning && queue.data?.paused && queue.data.active.length === 0 ? PAUSED_TOOLTIP : RUNNING_TOOLTIP
   }
   if (queue.isError) return UNKNOWN_TOOLTIP
   return queue.data ? null : CHECKING_TOOLTIP

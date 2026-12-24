@@ -258,7 +258,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       }
     },
     {
@@ -320,7 +320,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       }
     },
     {
@@ -382,7 +382,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       }
     },
     {
@@ -444,7 +444,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "enhancement_examples": [
         "claymation style, stop motion clay, a handcrafted clay diorama of two cute clay polar bears relaxing on a sunny tropical beach, sipping cocktails. The polar bears have soft white sculpted clay fur with visible fingerprints and hand-shaped textures, round friendly faces, and little black noses, lounging back in tiny clay beach chairs wearing cool clay sunglasses.",
@@ -510,7 +510,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "enhancement_examples": [
         "F3ltCut0u7 a felt red fox performing skateboard tricks in a sunny felt skatepark at golden hour, layered felt fur, visible stitched seams, plush rounded edges.",
@@ -576,7 +576,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "enhancement_examples": [
         "D4rkP41nt3r cinematic oil painting, the opening frame is an extreme cinematic close-up of an elderly forest keeper, with only half of their face visible while the rest fades into soft negative space. Deep expressive wrinkles, kind eyes, silver hair, and a moss-green hooded cloak are bathed in warm golden light.",
@@ -642,7 +642,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "enhancement_examples": [
         "Pap3rCut0u7 handcrafted paper cut-out cinematic diorama style, a curious desert tortoise walks between towering saguaro cacti at golden hour, stacked paper layers, visible cut edges, soft layered shadows.",
@@ -706,7 +706,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       }
     },
     {
@@ -768,7 +768,7 @@
       "trigger_placement": "anywhere",
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       }
     },
     {
@@ -796,7 +796,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.3",
       "supported_models": [
@@ -875,7 +875,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.3",
       "supported_models": [
@@ -957,7 +957,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://huggingface.co/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2",
       "supported_models": [
@@ -1020,7 +1020,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://huggingface.co/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2",
       "supported_models": [
@@ -1083,7 +1083,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://huggingface.co/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2",
       "supported_models": [
@@ -1146,7 +1146,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://huggingface.co/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2",
       "supported_models": [
@@ -1282,7 +1282,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.3",
       "supported_models": [
@@ -1370,7 +1370,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1542,7 +1542,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1635,7 +1635,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1727,7 +1727,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1819,7 +1819,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1903,7 +1903,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -1980,7 +1980,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -2071,7 +2071,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "image",
@@ -2181,7 +2181,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -2260,7 +2260,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "input": {
         "kind": "video"
@@ -2599,7 +2599,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.5",
       "supported_models": [
@@ -2673,7 +2673,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.5",
       "supported_models": [
@@ -2756,7 +2756,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.3",
       "supported_models": [
@@ -2837,7 +2837,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.3",
       "supported_models": [
@@ -2939,7 +2939,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.5",
       "supported_models": [
@@ -3028,7 +3028,7 @@
       },
       "license": {
         "name": "LTX-2 Community License",
-        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE"
+        "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2"
       },
       "base_model": "LTX-2.5",
       "supported_models": [

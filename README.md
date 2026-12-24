@@ -23,7 +23,7 @@ The app opens on a gallery of ready-to-use tools. Generations run through one sh
 - **IC-LoRA tools.** Video-to-video effects such as Day to Night, Deblur, Colorization, Clean Plate, and Layout to Render.
 - **LoRA recipes.** One-click styles and camera moves such as Cozy Felt, Claymation, Dolly In, and Jib Up.
 - **Prompt enhancement.** Automatic prompt rewriting before local generation. The manual **Enhance** button appears when auto-enhance is off.
-- **Generation queue and Assets library.** Reorder or cancel jobs. Generations and assets persist across restarts.
+- **Generation queue and Assets library.** Reorder or cancel jobs, or pause the queue after the running job. Generations and assets persist across restarts.
 - **Assistant.** A chat that finds your assets and queues local videos, recipes, extensions, and retakes, using the Gemini API or a local Qwen model. See [Assistant](#assistant).
 - **Remote.** Use the app from a phone on the same network. See [Remote](#remote).
 - **Light and dark themes.** Choose **System** (default), **Light**, or **Dark** in **Settings > General > Appearance**.

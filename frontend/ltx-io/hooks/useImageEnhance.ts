@@ -40,8 +40,7 @@ export function useImageEnhance({
   liveRef.current = { prompt, preset };
 
   const hasPrompt = prompt.trim().length > 0;
-  const providerReady =
-    choice.enhanceProvider === "api" ? choice.hasGeminiApiKey : choice.hasLocalTextEncoder;
+  const providerReady = choice.enhanceProviderReady;
   const keyMissing = choice.enhanceProvider === "api" && !choice.hasGeminiApiKey;
 
   const runEnhance = useCallback(async () => {
@@ -110,6 +109,7 @@ export function useImageEnhance({
     runEnhance,
     enhanceProvider: choice.enhanceProvider,
     canToggleEnhanceProvider: choice.canToggleEnhanceProvider,
+    enhanceProviderOptions: choice.enhanceProviderOptions,
     setEnhanceProvider: choice.setEnhanceProvider,
   };
 }

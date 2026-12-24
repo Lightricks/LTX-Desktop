@@ -439,6 +439,31 @@ describe("Remote Explore media input", () => {
     assert.equal(runtime.readEnhanceProviderPreference?.(), "local");
   });
 
+  it("reads back a saved Local (Qwen) choice", () => {
+    // Bug caught: the reader accepted only local and api, so the phone forgot a Qwen pick.
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+      },
+    });
+    const runtime = createRemoteExploreRuntime({
+      api: createApiClient(async () => new Response("{}", { status: 200 })),
+      loadPackagedFile: unusedPackagedFile,
+      wsUrl: async (path) => `ws://remote${path}`,
+    });
+
+    runtime.persistEnhanceProviderPreference?.("qwen");
+    assert.equal(runtime.readEnhanceProviderPreference?.(), "qwen");
+  });
+
   it("does not expose Remote delete and uses signed thumbnail URLs", () => {
     const runtime = createRemoteExploreRuntime({
       api: createApiClient(async () => new Response("{}", { status: 200 })),

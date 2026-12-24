@@ -29,6 +29,11 @@ div.assistantPageInner {
   min-height: 0;
   max-width: none;
   padding: 0 0 env(safe-area-inset-bottom, 0px);
+
+  // The paused-queue strip below the page already has the safe area.
+  :global(body:has([data-queue-paused-banner])) & {
+    padding-bottom: 0;
+  }
 }
 
 .home {

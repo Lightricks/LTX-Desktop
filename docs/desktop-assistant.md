@@ -300,7 +300,10 @@ are retained because they also protect retries; no automatic retention deletion 
 
 Settings > General > Assistant selects Gemini API (the default) or a local model
 (Qwen 3.5 9B). It is the same shared choice the composers change.
-This is independent of text encoding and prompt enhancement. Gemini reuses the
+This is independent of text encoding. Prompt enhancement can also run on the same
+downloaded Qwen: Enhance menus then offer **Local (Qwen)**, and Settings > General >
+**Use Qwen for local Enhance** makes it the local default (see
+[Tools and options](tools-and-options.md)). Gemini reuses the
 existing API key and model selection; local mode needs no key and never falls back
 to the cloud. All models use exactly the same tools, agent loop and queue.
 

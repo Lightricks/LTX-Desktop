@@ -3,6 +3,7 @@
 The queue runs jobs in **lanes**. A lane is a pool of capacity for one resource or one provider. It is never tied to a feature.
 
 - Jobs in one lane run in queue order, up to the concurrency of the lane.
+- A new local image job goes directly before the first waiting job of another feature. Images that wait ahead of that job keep their place. An image that the user moved behind a video, or a retry at the end, stays there. The user waits for it in an open window. The running job still finishes first. A retry goes to the end.
 - Jobs in different lanes do not wait for each other.
 - The lane of a job is set once, when the job is queued. It is stored in `generations.lane`.
 
@@ -19,6 +20,18 @@ The queue runs jobs in **lanes**. A lane is a pool of capacity for one resource 
 - An executor reports progress, cancel and provider status through its `JobSession`. It must not read or write the global generation state. Only the `local` lane maps the session onto that state.
 - Live facts of a running job (progress, `api_status`, `cancellable`) are never stored. The queue reads them from the running session (`QueueControl.live_state`).
 - `QueueSnapshot.active` is a list. It has one entry for each running job.
+
+## Pause
+
+`POST /api/generation-queue/pause` stops the `local` lane from starting jobs. `POST /api/generation-queue/resume` starts it again. `QueueSnapshot.paused` reports the state.
+
+- The pause applies to the `local` lane only. A provider lane does not use the GPU, so its jobs start as usual.
+- A running job finishes. Pause never cancels.
+- New local jobs can be queued while paused. They wait. Cancel and reorder work as usual.
+- `POST /api/generation-queue/queued/{generation_id}/run-now` starts one waiting job during the pause. The queue stays paused, and the other jobs still wait. The image generator uses it, so that one image does not start the waiting videos. `QueueEntry.runs_during_pause` reports it. A restart, a retry, or Resume clears it.
+- The pause is kept in `queue_state.json` in the app data folder, so a restart or a backend crash does not start the waiting jobs. Only the backend writes this file. If it cannot be read, the queue is not paused.
+- A paused runner does not keep its slot. A runner that already waits for the slot when the pause lands takes it, sees the pause, and releases it. That leaves the GPU free for Enhance and the sync routes.
+- The Remote API has the same three routes. Desktop and Remote share one queue, so a pause on one shows on the other at its next poll.
 
 ## The provider job id
 
@@ -84,7 +97,7 @@ Each log line names the lane and the generation id.
 
 ## Borrow the GPU from another lane
 
-A job in another lane that needs the GPU for a short step (for example a Gemma prompt rewrite) must use `GenerationHandler.try_lease_idle_gpu`. The lease never waits. It succeeds only when no local job runs, no local row waits and nobody else waits for the GPU. A granted lease evicts the resident transformer first (`transformer_residency.evict()`), so the borrowed step does not load next to it. When the lease fails, the job must use a provider-side fallback. A job that already holds the GPU slot (a fal job on the local lane under the kill switch) does not lease: `JobSession.holds_gpu_slot` is true.
+A job in another lane that needs the GPU for a short step (for example a Gemma prompt rewrite) must use `GenerationHandler.try_lease_idle_gpu`. The lease never waits. It succeeds only when no local job runs, no local row waits and nobody else waits for the GPU. A local row that the pause holds does not count, because it cannot start before Resume. A "run now" row counts. A granted lease evicts the resident transformer first (`transformer_residency.evict()`), so the borrowed step does not load next to it. When the lease fails, the job must use a provider-side fallback. A job that already holds the GPU slot (a fal job on the local lane under the kill switch) does not lease: `JobSession.holds_gpu_slot` is true.
 
 ## Prompt rewrite of a fal image job
 

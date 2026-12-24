@@ -219,6 +219,13 @@ def _fetch_asset_list_rows(
     ).fetchall()
 
 
+def _only_ids_filter(only_ids: Collection[str] | None) -> tuple[str, tuple[str, ...]]:
+    """SQL with placeholders only, and its values. SQLite accepts an empty IN (), which matches no row."""
+    if only_ids is None:
+        return "", ()
+    return f"AND id IN ({','.join('?' * len(only_ids))})", tuple(only_ids)
+
+
 class SqliteStore:
     def __init__(
         self,
@@ -610,16 +617,63 @@ class SqliteStore:
         latest = 0 if row is None else _require_int(row["latest_queued_at"])
         return max(now, latest + 1)
 
-    def _next_queue_rank(self, conn: sqlite3.Connection) -> int:
+    def _next_queue_rank(self, conn: sqlite3.Connection, *, moving_id: str | None = None) -> int:
+        """The rank at the end of the queue. `moving_id` is a queued job that leaves its place."""
         row = conn.execute(
             """
             SELECT COALESCE(MAX(queue_rank), 0) AS latest_queue_rank
             FROM generations
-            WHERE status = 'queued' AND deleted_at IS NULL
-            """
+            WHERE status = 'queued' AND deleted_at IS NULL AND id IS NOT ?
+            """,
+            (moving_id,),
         ).fetchone()
         latest = 0 if row is None else _require_int(row["latest_queue_rank"])
         return latest + _QUEUE_RANK_SPACING
+
+    def _rank_before(
+        self, conn: sqlite3.Connection, target_id: str, *, moving_id: str | None = None
+    ) -> int:
+        """A rank between a queued job and the one ahead of it. Makes room when there is none."""
+
+        def neighbours() -> tuple[int | None, int]:
+            rows = conn.execute(
+                """
+                SELECT id, queue_rank FROM generations
+                WHERE status = 'queued' AND deleted_at IS NULL AND id IS NOT ?
+                ORDER BY queue_rank ASC, id ASC
+                """,
+                (moving_id,),
+            ).fetchall()
+            previous: int | None = None
+            for row in rows:
+                rank = _require_int(row["queue_rank"])
+                if str(row["id"]) == target_id:
+                    return previous, rank
+                previous = rank
+            raise RuntimeError("queued reorder target disappeared")
+
+        previous, target = neighbours()
+        if previous is not None and target - previous <= 1:
+            self._rebalance_queued_ranks(conn)
+            previous, target = neighbours()
+        if previous is None:
+            return target - _QUEUE_RANK_SPACING
+        return previous + (target - previous) // 2
+
+    def _rank_ahead_of_other_features(
+        self, conn: sqlite3.Connection, feature: str, lane: str
+    ) -> int:
+        """Before the first waiting job of another feature, so jobs of one feature keep their order."""
+        row = conn.execute(
+            """
+            SELECT id FROM generations
+            WHERE status = 'queued' AND deleted_at IS NULL AND lane = ? AND feature != ?
+            ORDER BY queue_rank ASC, id ASC
+            LIMIT 1
+            """,
+            (lane, feature),
+        ).fetchone()
+        return self._next_queue_rank(conn) if row is None else self._rank_before(conn, str(row["id"]))
 
     def _rebalance_queued_ranks(self, conn: sqlite3.Connection) -> None:
         rows = conn.execute(
@@ -894,6 +948,7 @@ class SqliteStore:
         contract_version: int = 1,
         generation_id: str | None = None,
         lane: str = LOCAL_LANE,
+        ahead_of_other_features: bool = False,
     ) -> GenerationRecord:
         if contract_version < 1:
             raise ValueError("contract_version must be >= 1")
@@ -918,7 +973,11 @@ class SqliteStore:
                     raise ValueError("Generation request is no longer available")
                 return record
             queued_at = self._next_queued_at(conn, now)
-            queue_rank = self._next_queue_rank(conn)
+            queue_rank = (
+                self._rank_ahead_of_other_features(conn, feature, lane)
+                if ahead_of_other_features
+                else self._next_queue_rank(conn)
+            )
             for asset_id in collect_asset_ids(spec):
                 row = conn.execute(
                     "SELECT id FROM assets WHERE id = ? AND deleted_at IS NULL",
@@ -960,16 +1019,19 @@ class SqliteStore:
             raise RuntimeError(f"generation {generation_id} missing after insert")
         return record
 
-    def has_queued(self, lane: str = LOCAL_LANE) -> bool:
+    def has_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> bool:
+        only_sql, only_params = _only_ids_filter(only_ids)
         conn = self._connect()
         try:
             row = conn.execute(
-                """
+                f"""
                 SELECT 1 FROM generations
-                WHERE status = 'queued' AND lane = ? AND deleted_at IS NULL
+                WHERE status = 'queued' AND lane = ? AND deleted_at IS NULL {only_sql}
                 LIMIT 1
                 """,
-                (lane,),
+                (lane, *only_params),
             ).fetchone()
             return row is not None
         finally:
@@ -1036,56 +1098,11 @@ class SqliteStore:
             if before_generation_id is not None:
                 self._require_status(conn, before_generation_id, {"queued"})
 
-            rows = conn.execute(
-                """
-                SELECT id, queue_rank FROM generations
-                WHERE status = 'queued' AND deleted_at IS NULL AND id != ?
-                ORDER BY queue_rank ASC, id ASC
-                """,
-                (generation_id,),
-            ).fetchall()
-            if before_generation_id is None:
-                previous_rank = (
-                    _require_int(rows[-1]["queue_rank"]) if rows else 0
-                )
-                new_rank = previous_rank + _QUEUE_RANK_SPACING
-            else:
-                target_index = next(
-                    (
-                        index
-                        for index, row in enumerate(rows)
-                        if str(row["id"]) == before_generation_id
-                    ),
-                    None,
-                )
-                if target_index is None:
-                    raise RuntimeError("queued reorder target disappeared")
-                target_rank = _require_int(rows[target_index]["queue_rank"])
-                if target_index == 0:
-                    new_rank = target_rank - _QUEUE_RANK_SPACING
-                else:
-                    previous_rank = _require_int(rows[target_index - 1]["queue_rank"])
-                    if target_rank - previous_rank <= 1:
-                        self._rebalance_queued_ranks(conn)
-                        rows = conn.execute(
-                            """
-                            SELECT id, queue_rank FROM generations
-                            WHERE status = 'queued' AND deleted_at IS NULL AND id != ?
-                            ORDER BY queue_rank ASC, id ASC
-                            """,
-                            (generation_id,),
-                        ).fetchall()
-                        target_index = next(
-                            index
-                            for index, row in enumerate(rows)
-                            if str(row["id"]) == before_generation_id
-                        )
-                        target_rank = _require_int(rows[target_index]["queue_rank"])
-                        previous_rank = _require_int(
-                            rows[target_index - 1]["queue_rank"]
-                        )
-                    new_rank = previous_rank + (target_rank - previous_rank) // 2
-
+            new_rank = (
+                self._next_queue_rank(conn, moving_id=generation_id)
+                if before_generation_id is None
+                else self._rank_before(conn, before_generation_id, moving_id=generation_id)
+            )
             conn.execute(
                 """
                 UPDATE generations SET queue_rank = ?
@@ -1143,12 +1160,14 @@ class SqliteStore:
         finally:
             conn.close()
 
-    def claim_next_queued(self, lane: str = LOCAL_LANE) -> GenerationRecord | None:
+    def claim_next_queued(
+        self, lane: str = LOCAL_LANE, only_ids: Collection[str] | None = None
+    ) -> GenerationRecord | None:
         while True:
             if not self._assets_dir_ready():
                 # A missing folder must not fail the queued jobs that need their inputs.
                 return None
-            claimed = self._claim_one_queued(lane)
+            claimed = self._claim_one_queued(lane, only_ids)
             if claimed is None:
                 return None
             if self._has_missing_input(claimed):
@@ -1200,19 +1219,22 @@ class SqliteStore:
         finally:
             conn.close()
 
-    def _claim_one_queued(self, lane: str) -> GenerationRecord | None:
+    def _claim_one_queued(
+        self, lane: str, only_ids: Collection[str] | None
+    ) -> GenerationRecord | None:
+        only_sql, only_params = _only_ids_filter(only_ids)
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                """
+                f"""
                 SELECT id
                 FROM generations
-                WHERE status = 'queued' AND lane = ? AND deleted_at IS NULL
+                WHERE status = 'queued' AND lane = ? AND deleted_at IS NULL {only_sql}
                 ORDER BY queue_rank ASC, id ASC
                 LIMIT 1
                 """,
-                (lane,),
+                (lane, *only_params),
             ).fetchone()
             if row is None:
                 conn.commit()

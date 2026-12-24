@@ -19,7 +19,8 @@ Every event includes the app version, a device timestamp, the installation ID, a
 - What was requested: feature (for example text-to-video, image-to-video, audio-to-video, keyframes, multi-keyframe, retake, extend, or a Home LoRA recipe; Home records `keyframes` and Gen Space records `multi-keyframe`), image or video, local or LTX API execution, model, resolution, frames per second, and requested duration
 - How many images were requested, for an image generation
 - LoRA catalog IDs for built-in adapters. A custom LoRA is recorded only as a boolean, never as a file name or path
-- How the prompt was passed: `raw` (sent as typed), `manually-enhanced` (the user ran Enhance), or `auto-enhanced` (the app rewrote it before generation). The prompt text is never included
+- How the prompt was passed: `raw` (sent as typed), `manually-enhanced` (the user ran Enhance), or `auto-enhanced` (the app rewrote it before generation). For `auto-enhanced`, also which enhancer rewrites it (Gemma, Qwen, Gemini, the LTX API, or fal) and whether that enhancer runs on your computer. The prompt text is never included
+- For a local generation that starts from Home, when available: the GPU model, its total and free memory, and the type of drive that holds the models (NVMe, SSD, or HDD)
 
 **Generation end** (`generate_ended`). Sent when that same generation succeeds, fails, or is cancelled. It does not repeat the start details. It carries only:
 
@@ -27,6 +28,8 @@ Every event includes the app version, a device timestamp, the installation ID, a
 - The outcome: succeeded, failed, or cancelled
 - How long the run took, in milliseconds
 - An error code when the run failed, such as a capability or executor failure. The code is a fixed label, not an error message, a prompt, or a path
+- How the models were loaded, for a local generation from Home that succeeded: fully loaded or streamed, and whether they were streamed from memory or from disk
+- Who rewrote the prompt of a fal image, when it was rewritten: a local model, Gemini, or fal. The prompt text is never included
 
 A generation that starts in the video editor is labeled `legacy-video-editor` in place of Gen Space. Nothing else about it changes.
 

@@ -39,6 +39,8 @@ export interface AppSettings {
   // without writing that default back here; only an explicit pick (never an automatic fallback
   // when the preferred provider is temporarily unavailable) sets this.
   promptEnhancerProviderPreference: 'local' | 'api' | null
+  /** Which local model "local" means when both are downloaded. A missing Qwen falls back to Gemma. */
+  localPromptEnhancer: 'gemma' | 'qwen'
   /** Home / Remote Explore: rewrite prompts automatically before Generate. */
   exploreAutoEnhancePrompts: boolean
   /** Shows the Advanced section of Refine Details. Other features ignore it for now. */
@@ -77,6 +79,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   promptCacheSize: 1,
   promptEnhancerEnabled: true,
   promptEnhancerProviderPreference: null,
+  localPromptEnhancer: 'gemma',
   exploreAutoEnhancePrompts: true,
   advancedControls: false,
   modelsDir: '',
@@ -163,6 +166,7 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     promptCacheSize: data.promptCacheSize ?? DEFAULT_APP_SETTINGS.promptCacheSize,
     promptEnhancerEnabled: data.promptEnhancerEnabled ?? DEFAULT_APP_SETTINGS.promptEnhancerEnabled,
     promptEnhancerProviderPreference: data.promptEnhancerProviderPreference ?? DEFAULT_APP_SETTINGS.promptEnhancerProviderPreference,
+    localPromptEnhancer: data.localPromptEnhancer ?? DEFAULT_APP_SETTINGS.localPromptEnhancer,
     exploreAutoEnhancePrompts:
       data.exploreAutoEnhancePrompts ?? DEFAULT_APP_SETTINGS.exploreAutoEnhancePrompts,
     advancedControls: data.advancedControls ?? DEFAULT_APP_SETTINGS.advancedControls,

@@ -5,6 +5,7 @@ import {
   assetIdOf,
   enhanceImageAssetId,
   enhanceKeyframeFields,
+  enhanceLastImageAssetId,
   hasManualEnhanceInput,
   isEnhanceSourceCurrent,
   isPanelListCurrent,
@@ -182,6 +183,40 @@ describe("enhanceImageAssetId", () => {
       }),
       undefined,
     );
+  });
+
+  it("does not send the start frame of a LoRA recipe", () => {
+    assert.equal(
+      enhanceImageAssetId({
+        featureId: "transition",
+        isIcLoraRecipe: false,
+        isLoraRecipe: true,
+        startFrame: { assetId: "wave" },
+      }),
+      "wave",
+    );
+  });
+});
+
+describe("enhanceLastImageAssetId", () => {
+  const transition = { featureId: "transition", isLoraRecipe: true };
+  const imageToVideo = { featureId: "image-to-video", isLoraRecipe: false };
+  const endFrame = { assetId: "mountain" };
+
+  it("does not send the end frame of Transition when both frames are set", () => {
+    assert.equal(
+      enhanceLastImageAssetId({ ...transition, startFrame: { assetId: "wave" }, endFrame }),
+      "mountain",
+    );
+  });
+
+  it("sends an end frame without a start frame, which the backend refuses", () => {
+    for (const feature of [transition, imageToVideo]) {
+      assert.equal(
+        enhanceLastImageAssetId({ ...feature, startFrame: null, endFrame }),
+        undefined,
+      );
+    }
   });
 });
 

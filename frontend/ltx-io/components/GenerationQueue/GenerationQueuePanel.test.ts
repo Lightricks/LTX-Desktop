@@ -8,11 +8,16 @@ import {
   activeQueueRowDetail,
   activeQueueTitleStatus,
   getQueuePanelState,
+  getQueuePauseView,
   isActiveCancelDisabled,
+  isHeldByQueuePause,
+  isNextInQueue,
   isQueueReorderConflict,
   queueLaneLabel,
   queueRowBadges,
   progressPercentByGenerationId,
+  queuePausedBannerText,
+  queuePreviewAsset,
   orderedQueueInputAssets,
   reorderQueuedEntries,
   requestForQueueOrder,
@@ -24,6 +29,73 @@ const queued = [
   { generation: { id: "queued-b", status: "queued" } },
   { generation: { id: "queued-c", status: "queued" } },
 ];
+
+describe("GenerationQueuePanel pause", () => {
+  it("offers Pause on a paused queue, or Resume on a running one", () => {
+    const label = (paused: boolean) =>
+      getQueuePauseView({ active: [], queued, paused }).actionLabel;
+    assert.equal(label(true), "Resume");
+    assert.equal(label(false), "Pause");
+  });
+
+  it("hides the banner on a paused empty queue, or shows it on a running one", () => {
+    assert.notEqual(queuePausedBannerText({ active: [], queued: [], paused: true }), null);
+    assert.equal(queuePausedBannerText({ active: [], queued, paused: false }), null);
+    assert.equal(queuePausedBannerText(undefined), null);
+  });
+
+  it("counts the waiting jobs wrong in the banner", () => {
+    const text = (count: number) =>
+      queuePausedBannerText({ active: [], queued: queued.slice(0, count), paused: true });
+    assert.equal(text(0), "Queue paused. No generations are waiting.");
+    assert.equal(text(1), "Queue paused. 1 generation is waiting.");
+    assert.equal(text(3), "Queue paused. 3 generations are waiting.");
+    // A fal job does not wait for Resume, so it is not in the count.
+    const fal = { generation: { id: "fal", status: "queued", lane: "fal" } };
+    assert.equal(
+      queuePausedBannerText({ active: [], queued: [queued[0], fal], paused: true }),
+      "Queue paused. 1 generation is waiting.",
+    );
+  });
+
+  it("says a fal job is held by the pause, or does not say it for a local job", () => {
+    const held = (lane: string | null, status = "queued", paused = true) =>
+      isHeldByQueuePause({ status, lane }, { paused });
+    assert.equal(held("local"), true);
+    assert.equal(held(null), true);
+    assert.equal(held("fal"), false);
+    // A running job finishes during a pause, and a queued job without a pause waits for its turn.
+    assert.equal(held("local", "running"), false);
+    assert.equal(held("local", "queued", false), false);
+  });
+
+  it("offers Run now for an image that already starts during the pause, or hides it for a held one", () => {
+    const image = { id: "image", status: "queued", lane: "local" };
+    const video = { generation: { id: "video", status: "queued", lane: "local" } };
+    const snapshot = (runs_during_pause: boolean) => ({
+      paused: true,
+      queued: [video, { generation: image, runs_during_pause }],
+    });
+    assert.equal(isHeldByQueuePause(image, snapshot(false)), true);
+    assert.equal(isHeldByQueuePause(image, snapshot(true)), false);
+    // The queue poll can show the start before the poll of the image status does.
+    const started = { paused: true, active: [{ generation: image }], queued: [video] };
+    assert.equal(isHeldByQueuePause(image, started), false);
+    // The pause holds the video ahead, so the image is next.
+    assert.equal(isNextInQueue(image, snapshot(true)), true);
+  });
+
+  it("says an image is next while another job on its lane is ahead", () => {
+    const entry = (id: string, lane: string) => ({ generation: { id, lane } });
+    const image = { id: "image", lane: "local" };
+    const next = (...ahead: ReturnType<typeof entry>[]) =>
+      isNextInQueue(image, { queued: [...ahead, entry("image", "local")] });
+    assert.equal(next(), true);
+    assert.equal(next(entry("other", "local")), false);
+    // A fal job starts on its own lane, so it does not make the image wait.
+    assert.equal(next(entry("other", "fal")), true);
+  });
+});
 
 describe("GenerationQueuePanel queue behavior", () => {
   it("renders the active cancelling item as fixed without disabling queued cancel", () => {
@@ -89,6 +161,27 @@ describe("GenerationQueuePanel queue behavior", () => {
       }).map((asset) => asset.id),
       ["frame", "audio"],
     );
+  });
+
+  it("shows the result of a finished image, and the input of a video", () => {
+    // Bug caught: a Done image row has no thumbnail, or a video row loses its input image.
+    const entry = (status: string, kind: string, inputs: object[]) =>
+      ({
+        generation: {
+          id: "gen",
+          feature: "text-to-image",
+          status,
+          spec: {},
+          outputs: [{ id: "result", media_kind: kind, name: "r" }],
+        },
+        input_assets: inputs,
+      }) as unknown as Parameters<typeof queuePreviewAsset>[0];
+    const input = { id: "input", media_kind: "image", name: "i" };
+
+    assert.equal(queuePreviewAsset(entry("succeeded", "image", []))?.id, "result");
+    assert.equal(queuePreviewAsset(entry("succeeded", "image", [input]))?.id, "result");
+    assert.equal(queuePreviewAsset(entry("succeeded", "video", [input]))?.id, "input");
+    assert.equal(queuePreviewAsset(entry("succeeded", "video", [])), null);
   });
 
   it("allows only queued rows to be reordered", () => {

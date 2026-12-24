@@ -2,9 +2,9 @@
 
 The script names the reference images by number and carries the spoken lines in quotes, and its
 ``|`` marks where each shot starts. The model never rewrites the script: a script with shots
-gets one framing per shot (``parse_framings`` / ``assemble_framed_script``), and a one-line idea
-gets a numbered shot list (``parse_shot_list`` / ``assemble_shot_list``). The user's words and
-spoken lines are kept as typed.
+gets one framing per shot (``parse_shot_lines`` / ``assemble_framed_script``), and a one-line
+idea is written as full shots (``parse_full_shots`` / ``assemble_full_shots``). The user's
+words and spoken lines are kept as typed.
 """
 
 from __future__ import annotations
@@ -16,6 +16,15 @@ from collections.abc import Sequence
 logger = logging.getLogger(__name__)
 
 MAX_SPLIT_SHOTS = 6
+# The shortest shot the Script field asks for; a split idea gets no shot shorter than this.
+MIN_SHOT_SECONDS = 3
+
+
+def max_idea_shots(seconds: float | None) -> int:
+    """How many shots an idea may split into, so each lasts ``MIN_SHOT_SECONDS`` or more."""
+    if not seconds:
+        return MAX_SPLIT_SHOTS
+    return min(MAX_SPLIT_SHOTS, int(seconds // MIN_SHOT_SECONDS))
 
 _QUOTE = re.compile(r"\"([^\"]+)\"|“([^”]+)”")
 
@@ -27,15 +36,6 @@ def _quotes(text: str) -> list[str]:
 def _plain(text: str) -> str:
     """The text's words, lowercased, one space apart: punctuation and case aside."""
     return " ".join(re.findall(r"[a-z0-9']+", text.lower()))
-
-
-_SPEECH_VERB = r"(?:says?|said|asks?|shouts?|yells?|replies|whispers?|adds|answers)"
-
-
-def _said_unquoted(line: str, original: str) -> bool:
-    """The user wrote this line, unquoted, right after a speech verb ('says nice ride')."""
-    said = r"\b(?:says?|said|asks?|shouts?|yells?|replies|whispers?)"
-    return bool(_plain(line)) and re.search(rf"{said} {re.escape(_plain(line))}\b", _plain(original)) is not None
 
 
 def _restore_quotes(text: str, originals: list[str]) -> str:
@@ -136,7 +136,8 @@ def _speakers_as_images(text: str, owners: dict[str, str]) -> str:
 
 
 def _name_speakers(text: str, descriptions: str) -> str:
-    """'the (samurai) penguin' becomes 'Image 1' when only Image 1 is the penguin."""
+    """'the (samurai) penguin' becomes 'Image 1' when only Image 1 is the penguin, and 'the coffee
+    cup' becomes 'Image 3', not 'Image 3 cup'."""
     owners: dict[str, list[int]] = {}
     for number, names in _speaker_names(descriptions).items():
         for name in names:
@@ -145,7 +146,7 @@ def _name_speakers(text: str, descriptions: str) -> str:
     if not unique:
         return text
     names = "|".join(sorted(map(re.escape, unique), key=len, reverse=True))
-    speaking = re.compile(r"\bthe\s+(?:(?!(?:and|or|with|of|to|in|on|by|near)\b)[a-z-]+\s+){0,2}?(" + names + r")\b(?!-)", re.IGNORECASE)
+    speaking = re.compile(r"\bthe\s+(?:(?!(?:and|or|with|of|to|in|on|by|near)\b)[a-z-]+\s+){0,2}?(" + names + r")\b(?:\s+(?:" + names + r")\b)*(?!-)", re.IGNORECASE)
 
     def label(match: re.Match[str]) -> str:
         # "Image 1 the penguin says" already has its label.
@@ -217,16 +218,12 @@ def build_msr_script_system_prompt() -> str:
 def msr_script_request(
     original: str, descriptions: str, seconds: float | None = None, roles: Sequence[str] | None = None
 ) -> str:
-    """The user turn: the roster, then the script's shots, or the idea when it has one shot."""
+    """The user turn: the clip length, the roster, then the script's shots."""
     from inference.msr.prompt_relay import split_segments
 
     shots = split_segments(original)
     length = f"Clip length: {seconds:g} seconds.\n\n" if seconds else ""
-    body = (
-        "Shots: " + " ".join(f"{index}. {text}" for index, text in enumerate(shots, start=1))
-        if len(shots) > 1
-        else f"Idea: {original.strip()}"
-    )
+    body = "Shots: " + " ".join(f"{index}. {text}" for index, text in enumerate(shots, start=1))
     return f"{length}Who is who:\n{msr_roster(descriptions, roles) or '(none)'}\n\n{body}"
 
 
@@ -260,7 +257,8 @@ def parse_shot_lines(reply: str, descriptions: str = "") -> list[tuple[int, str 
     listed = _listed_images(descriptions)
     scene = _scene_number(descriptions)
     # A small model may answer on one line: '1. wide shot | ... 2. close-up of Image 2 | ...'.
-    flat = re.sub(r"\s+(?=\d+\s*[.:)]\s)", "\n", reply.replace("**", "").strip())
+    # "Image 3." is an image, not the next number.
+    flat = re.sub(r"(?<!Image)\s+(?=\d+\s*[.:)]\s)", "\n", reply.replace("**", "").strip())
     lines: list[tuple[int, str | None, str]] = []
     for line in flat.splitlines():
         match = _FRAMING_LINE.match(line)
@@ -270,7 +268,7 @@ def parse_shot_lines(reply: str, descriptions: str = "") -> list[tuple[int, str 
         if not separator and not _FRAMING_WORD.search(framing):
             framing, action = "", framing
         # A line may end with the next number ('... string 3.') or a stray separator.
-        action = re.sub(r"\s+\d+\s*[.:)]\s*$", "", action.replace("|", " "))
+        action = re.sub(r"(?<!Image)\s+\d+\s*[.:)]\s*$", "", action.replace("|", " "))
         action = re.sub(r"\s+", " ", action).strip().strip("'").rstrip(" .")
         framed = _clean_framing(framing, listed, scene) if framing.strip() else None
         lines.append((int(match.group(1)), framed, action))
@@ -284,11 +282,6 @@ def framings_by_shot(lines: list[tuple[int, str | None, str]], count: int) -> li
         if 0 < number <= count and framings[number - 1] is None:
             framings[number - 1] = framing
     return framings
-
-
-def shot_list(lines: list[tuple[int, str | None, str]]) -> list[tuple[str | None, str]]:
-    """(framing, action) per line with an action, in order, at most ``MAX_SPLIT_SHOTS``."""
-    return [(framing, action) for _, framing, action in lines if action][:MAX_SPLIT_SHOTS]
 
 
 def _article(framing: str) -> str:
@@ -352,45 +345,214 @@ def assemble_framed_script(
     return _assemble(texts, tags, framings, descriptions)
 
 
-# --- One-line idea: a numbered shot list ---------------------------------------------------
-# A line the user quoted must come back word for word, no image number may be made up and no
-# speech may be invented; else the idea stays one framed shot.
+# --- One-line idea: full shots ------------------------------------------------------------
+# The idea is written as shots in the style of the LoRA authors' own prompts: every shot gives
+# its framing, where each character stands, the place and its light, the action in small steps,
+# one camera move and who speaks while who listens. The code keeps the rules: each of the idea's
+# lines once and in order, no other line, no made-up image number, no shot shorter than
+# MIN_SHOT_SECONDS, and each character on the side Shot 1 gives it.
 
 
-def assemble_shot_list(
-    original: str, shots: list[tuple[str | None, str]], seconds: float | None = None, descriptions: str = ""
+def build_msr_full_shots_system_prompt() -> str:
+    return (
+        "You turn a short idea into the shots of a video, for a model that renders the listed "
+        "reference images: characters, things and the place. The user turn gives who is who with "
+        "their details, the clip length, how many shots fit, and the Idea.\n"
+        "Plan one shot per beat of the idea: the setup, each turn of the action, each spoken line. "
+        "Keep the idea's order.\n"
+        "Write each shot on its own line that starts 'Shot <n>:', 40 to 90 words, and nothing "
+        "else. Each shot has, in this order:\n"
+        "1. The framing, one of: 'Medium two-person shot inside <the place> matching Image P.' or "
+        "'Wide two-person shot inside <the place> matching Image P.', where Image P is the place; 'Side medium "
+        "two-person shot with Image A on the left and Image B on the right.'; 'Over-the-shoulder "
+        "close shot from behind Image A, framing Image B's face, <two details of Image B> and "
+        "clearly visible mouth. Image A remains a soft foreground shoulder.'; 'Reverse "
+        "over-the-shoulder close shot from behind Image B, framing Image A's face, <two details of "
+        "Image A> and clearly visible mouth.'; 'Close-up of Image A, <two details of Image A>.'; "
+        "'Insert close-up of <the thing>. No characters are visible and no dialogue is heard.', "
+        "only for a beat about the thing alone; the thing is named by its Image number only when "
+        "the list has one. Only the place's image is 'matched', and only in a wide or medium shot. "
+        "These words open a shot; never use them in the action.\n"
+        "2. Where each character in the shot is. A character stays on the side of the frame Shot 1 "
+        "gives it in every shot, a side shot too.\n"
+        "3. One sentence of the place and its light, from the place's details.\n"
+        "4. The action as one or two small, visible steps: a glance, a step, a reach, a smile, "
+        "a gesture, and how the others react.\n"
+        "5. One camera move with its size, such as 'Slow dolly push-in about 20%.', 'Mostly "
+        "locked camera with a subtle 10% push-in.', 'Slow handheld drift about 10%.' or 'Locked "
+        "camera.'.\n"
+        "6. A spoken line, when the beat has one, as the last sentence: 'Image A speaks while "
+        "Image B listens silently with lips closed. Image A says \"<line>\"', with the line word "
+        "for word from the idea. One line per shot, and only lines the idea has. A shot with a line "
+        "shows the speaker's face: a close-up of the speaker, or an over-the-shoulder close shot "
+        "from behind the listener, framing the speaker's face.\n"
+        "Shot 1 starts with 'The camera axis remains fixed throughout the sequence. Image A is "
+        "established on the left side of the frame and Image B on the right side. Preserve their "
+        "identities, clothing and screen positions across every hard cut.', naming the characters "
+        "the idea has, and is a medium or wide two-person shot that frames every character. "
+        "Later shots start with 'The camera cuts to' and the framing.\n"
+        "Each shot moves the story on; never repeat an action an earlier shot showed. The last "
+        "shot shows how the idea ends, with the characters in it. "
+        "Make the idea vivid with expressions, gestures and reactions, but keep what happens: no "
+        "new character, no new spoken line, no other outcome. Small props the action needs, like "
+        "a cup or a ball, are fine. Keep every detail the idea gives. Name a character or thing by "
+        "its Image number, only the numbers in the list; later in the same sentence 'he', 'she' "
+        "or 'it' may refer back. Never write '|' or square brackets.\n"
+        "Example. The user turn: 'Who is who: Image 1: girl, child. Image 2: dog, adult. Image 3: "
+        "the place, park. Details: Image 1: girl, young, blond ponytail, red raincoat. Image 2: "
+        "dog, golden retriever, blue collar. Image 3: Scene, sunny park, green lawn, oak trees, "
+        "warm afternoon light. Write 2 to 3 shots. Idea: the girl throws a ball, the dog brings "
+        "it back and she says \"Good boy.\"'. Your answer:\n"
+        "Shot 1: The camera axis remains fixed throughout the sequence. Image 1 is established on "
+        "the left side of the frame and Image 2 on the right side. Preserve their identities, "
+        "clothing and screen positions across every hard cut. Medium two-person shot inside the "
+        "sunny park matching Image 3. Warm afternoon light falls through the oak trees onto the "
+        "green lawn. Image 1 stands on the left, swings her arm back and throws a red ball across "
+        "the grass. Image 2 springs up on the right and races after it. Slow dolly push-in about "
+        "20%.\n"
+        "Shot 2: The camera cuts to a side medium two-person shot with Image 1 on the left and "
+        "Image 2 on the right. Image 2 trots back with the red ball in its mouth and drops it at "
+        "the feet of Image 1, tail wagging. Image 1 laughs and kneels down on the grass. Locked "
+        "camera.\n"
+        "Shot 3: The camera cuts to an over-the-shoulder close shot from behind Image 2, framing "
+        "Image 1's face, blond ponytail and clearly visible mouth. Image 2 remains a soft "
+        "foreground shoulder. Image 1 smiles and pats the head of Image 2. Mostly locked camera "
+        "with a subtle 10% push-in. Image 1 speaks while Image 2 listens silently with lips "
+        "closed. Image 1 says \"Good boy.\""
+    )
+
+
+# The text encoder reads about 1,000 tokens of descriptions and script together.
+_FULL_SHOTS_MAX_WORDS = 400
+
+
+def msr_full_shots_request(
+    original: str, descriptions: str, seconds: float | None = None, roles: Sequence[str] | None = None
+) -> str:
+    """The user turn of the full-shot style: who is who, the details, the room, the lines, the idea."""
+    most = max_idea_shots(seconds)
+    length = f"Clip length: {seconds:g} seconds. " if seconds else ""
+    room = (
+        f"{length}Write 1 shot."
+        if most < 2
+        else f"{length}Write 2 to {most} shots, so each lasts {MIN_SHOT_SECONDS} seconds or more."
+    )
+    room += f" The whole answer stays under {_FULL_SHOTS_MAX_WORDS} words."
+    # A small model invents a line for every shot unless it is told which lines there are, and
+    # gives a line to the wrong one unless it sees who says it in the idea ('she says').
+    lines = _idea_lines(original)
+    spoken = (
+        "Spoken lines, each once, word for word, in this order: " + " ".join(lines)
+        if lines
+        else "No one speaks: write no spoken line."
+    )
+    return (
+        f"Who is who:\n{msr_roster(descriptions, roles) or '(none)'}\n\n"
+        f"Details:\n{descriptions.strip() or '(none)'}\n\n{room}\n\nIdea: {original.strip()}\n\n{spoken}"
+    )
+
+
+def _idea_lines(original: str) -> list[str]:
+    """Each quoted line of the idea with up to four words before it, as in 'she says "Hi."'."""
+    lines: list[str] = []
+    start = 0
+    for match in _QUOTE.finditer(original):
+        before = re.split(r"[.!?;,\n]", original[start : match.start()])[-1].split()[-4:]
+        lines.append(" ".join([*before, match.group(0)]))
+        start = match.end()
+    return lines
+
+
+def full_shots_reply_start() -> str:
+    return "Shot 1:"
+
+
+_SHOT_MARK = re.compile(r"(?:^|\s)\W*Shot\s*\d+\s*[:.)]\s*", re.IGNORECASE)
+
+
+def parse_full_shots(reply: str) -> list[str]:
+    """The text of each shot, from its 'Shot <n>:' to the next, in order."""
+    parts = _SHOT_MARK.split(reply.replace("**", ""))[1:]
+    return [re.sub(r"\s+", " ", part).strip() for part in parts if part.strip()]
+
+
+# "Image 2 speaks while Image 1 listens silently with lips closed." before a line, if any, then
+# the line: 'Image 2 says "..."', with any verb such as 'asks' or 'squawks', or
+# 'Audio 1 (Image 2): "..."'.
+_SPOKEN = re.compile(
+    r"(?:Image\s+\d+\s+speaks\b[^.\"\u201c]*\.\s*)?"
+    r"(?:Image\s+\d+\s+[a-z]+|Audio\s+\d+\s*\(Image\s+\d+\))\s*:?\s*(?:\"([^\"]*)\"|\u201c([^\u201d]*)\u201d)\.?",
+    re.IGNORECASE,
+)
+
+
+def _keep_idea_lines(shots: list[str], wanted: list[str]) -> list[str] | None:
+    """The shots with each of the idea's lines once, in order, and no other line; None when one
+    of the idea's lines is missing. A line the idea does not have goes with its 'speaks' sentence."""
+    left = list(wanted)
+
+    def keep(match: re.Match[str]) -> str:
+        line = (match.group(1) or match.group(2) or "").strip()
+        if left and _plain(line) == _plain(left[0]):
+            left.pop(0)
+            return match.group(0)
+        return ""
+
+    kept = [re.sub(r"\s{2,}", " ", _SPOKEN.sub(keep, shot)).strip() for shot in shots]
+    return None if left else kept
+
+
+def assemble_full_shots(
+    original: str, shots: list[str], seconds: float | None = None, descriptions: str = ""
 ) -> str | None:
-    """The idea as a framed script, or None when the list breaks a rule (see above)."""
-    if len(shots) < 2:
+    """The idea as full shots with their lengths, or None when the reply breaks a rule."""
+    most = max(max_idea_shots(seconds), 1)
+    if not shots or len(shots) > most:
         return None
-    texts = [_labelled(action, descriptions) for _, action in shots]
+    wanted = _quotes(original)
+    # Names first ('the parrot says' becomes 'Image 2 says'), so a line is found by its speaker.
+    cleaned = [shot.replace("|", ",").replace("[", "").replace("]", "") for shot in shots]
+    texts = _keep_idea_lines([_labelled(shot, descriptions) for shot in cleaned], wanted)
+    if texts is None:
+        return None
     joined = " | ".join(texts)
     listed = _listed_images(descriptions)
     if listed and any(int(number) not in listed for number in re.findall(r"Image\s+(\d+)", joined)):
         return None
-    wanted = _quotes(original)
-    if len(_quotes(joined)) != len(wanted):
-        # A line the user never wrote is dropped with its speech verb; the action stays.
-        plain_wanted = {_plain(line) for line in wanted}
-        for line in _quotes(joined):
-            if _plain(line) not in plain_wanted and not _said_unquoted(line, original):
-                joined = re.sub(
-                    rf"[\s,]*(?:and\s+)?(?:{_SPEECH_VERB}\s*)?[\"“]{re.escape(line)}[\"”]", "", joined, count=1
-                )
-    got = _quotes(joined)
-    if got != wanted:
-        if wanted and len(got) == len(wanted):
-            joined = _restore_quotes(joined, wanted)
-        elif wanted or not all(_said_unquoted(line, original) for line in got):
-            return None
-    # A shot left with only a label after its invented line went is dropped.
-    texts = [text.strip().rstrip(" ,") for text in joined.split(" | ")]
-    keep = [index for index, text in enumerate(texts) if re.sub(r"Image\s+\d+", "", text).strip(" ,.")]
-    if len(keep) < 2:
-        return None
-    texts = [texts[index] for index in keep]
-    framings = [shots[index][0] for index in keep]
-    return _assemble(texts, _even_tags(len(texts), seconds), framings, descriptions)
+    joined = _restore_quotes(joined, wanted) if len(_quotes(joined)) == len(wanted) else joined
+    texts = joined.split(" | ")
+    tags = _even_tags(len(texts), seconds) if len(texts) > 1 else [None]
+    texts = _keep_sides(texts)
+    owners = _voice_owners(descriptions)
+    return " | ".join(
+        _with_tag(_voiced_lines(text, owners).rstrip(" ."), tag) for text, tag in zip(texts, tags, strict=True)
+    )
+
+
+_ESTABLISHED = re.compile(
+    r"Image\s+(\d+)\s+is\s+established\s+on\s+the\s+left[^.]*?\bImage\s+(\d+)\s+on\s+the\s+right", re.IGNORECASE
+)
+
+
+def _keep_sides(shots: list[str]) -> list[str]:
+    """A later 'Image B on the left and Image A on the right' swapped back to the sides Shot 1
+    established: a model writes whoever acts first, which flips the pair across a cut."""
+    established = _ESTABLISHED.search(shots[0]) if shots else None
+    if established is None:
+        return shots
+    left, right = established.groups()
+    flipped = re.compile(
+        rf"Image\s+{right}\s+on\s+the\s+left\s+and\s+Image\s+{left}\s+on\s+the\s+right", re.IGNORECASE
+    )
+    return [flipped.sub(f"Image {left} on the left and Image {right} on the right", shot) for shot in shots]
+
+
+def _voiced_lines(text: str, owners: dict[str, str]) -> str:
+    """'Image 2 says "Hi"' (or asks, shouts...) becomes 'Audio 1 (Image 2): "Hi"' when Audio 1 is
+    the voice of Image 2, as the LoRA authors write a line with a voice clip."""
+    for audio, image in owners.items():
+        text = re.sub(rf"\bImage\s+{image}\s+[a-z]+\s*:?\s*(?=[\"\u201c])", f"Audio {audio} (Image {image}): ", text)
+    return text
 
 
 _WEARS = re.compile(
