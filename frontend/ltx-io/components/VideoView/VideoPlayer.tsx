@@ -24,6 +24,7 @@ import {
   shouldIgnorePlayerToggle,
   videoPlayerKeyAction,
 } from "./videoPlayerKeys";
+import { requestElementFullscreen } from "../../lib/fullscreenRequest";
 
 const CLICK_ACTION_DELAY_MS = 250;
 
@@ -121,7 +122,7 @@ export function VideoPlayer({
       video?.webkitEnterFullscreen?.();
       return;
     }
-    void frame.requestFullscreen().catch(() => {});
+    void requestElementFullscreen(frame).catch(() => {});
   }, [fullscreenTargetRef]);
 
   const handleVideoClick = useCallback(

@@ -218,6 +218,28 @@ def test_with_parallel_lanes_off_the_local_gemma_still_rewrites_a_fal_prompt(
     assert call["enable_prompt_expansion"] is False
 
 
+def test_the_local_gemma_rewrites_a_fal_prompt_while_local_jobs_wait_in_a_pause(
+    client, test_state, fake_services, create_fake_model_files
+) -> None:
+    # Bug caught: a job that the pause holds makes the lease fail, so every fal job of the pause
+    # pays for fal expansion although the GPU is idle.
+    _hold_fal(test_state, fake_services)
+    fake_services.zit_api_client.queued_release.set()
+    create_fake_model_files(include_zit=True, include_prompt_enhancer=True)
+    test_state.state.app_settings.explore_auto_enhance_prompts = True
+    fake_services.prompt_enhancer_pipeline.enhanced_prompt = "a richly detailed red fox"
+    assert client.post("/api/generation-queue/pause").status_code == 200
+    local = _create(client, "local")
+
+    fal = _create(client, "fal")
+    _wait_for(lambda: _status(client, fal["id"]) == "succeeded", "the fal job")
+
+    call = fake_services.zit_api_client.text_to_image_calls[-1]
+    assert call["prompt"] == "a richly detailed red fox"
+    assert call["enable_prompt_expansion"] is False
+    assert _status(client, local["id"]) == "queued"
+
+
 @pytest.mark.parametrize("parallel_lanes", [False], indirect=True)
 def test_retrying_a_failed_fal_job_with_parallel_lanes_off_runs_it_on_the_local_lane(
     client, test_state, fake_services
@@ -315,3 +337,22 @@ def test_a_failing_fal_cancel_at_boot_does_not_block_the_boot_and_keeps_the_ids(
     )
     assert _pending_provider_ids(test_state) == ["req-a", "req-b"]
     assert all(_store(test_state).get_generation(i).status == "failed" for i in ids)
+
+
+def test_a_done_row_keeps_an_image_that_the_user_deleted(client, test_state, fake_services) -> None:
+    # Bug caught: the Done row points to a deleted file, and its thumbnail is a broken image.
+    _hold_fal(test_state, fake_services).set()
+    kept, deleted = _create(client, "fal"), _create(client, "fal")
+    for job in (kept, deleted):
+        _wait_for(lambda: _status(client, job["id"]) == "succeeded", "the fal job to finish")
+
+    def done_outputs() -> dict[str, list[dict]]:
+        rows = client.get("/api/generation-queue").json()["done"]
+        return {row["generation"]["id"]: row["generation"]["outputs"] for row in rows}
+
+    image_id = done_outputs()[deleted["id"]][0]["id"]
+    assert client.delete(f"/api/assets/{image_id}").status_code == 200
+
+    outputs = done_outputs()
+    assert outputs[deleted["id"]] == []
+    assert len(outputs[kept["id"]]) == 1

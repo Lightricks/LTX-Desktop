@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { consumeQueueEscape } from "./generationQueueEscape.ts";
 
+import PauseIcon from "@ds/assets/Icons/Pause.svg?react";
 import SectionVideosIcon from "@ds/assets/Icons/SectionVideos.svg?react";
 import { animationProps } from "@ds/lib/popoverAnimationOptions";
 import { Button } from "@/ds/Button/Button";
@@ -40,6 +41,7 @@ import {
   type ExploreQueueSnapshot,
   type GenerationQueueApi,
 } from "../../hooks/generationQueryKeys.ts";
+import { usePauseGenerationQueue } from "../../hooks/usePauseGenerationQueue.ts";
 import { useReorderGenerationQueue } from "../../hooks/useReorderGenerationQueue.ts";
 import { unwrapApiResult } from "../../lib/unwrapApiResult.ts";
 import type { ExploreAsset } from "@/lib/explore-contract";
@@ -56,6 +58,7 @@ import {
 } from "./GenerationQueueRow.tsx";
 import {
   getQueuePanelState,
+  getQueuePauseView,
   isActiveCancelDisabled,
   isQueueReorderConflict,
   queuedEntryForActiveDrag,
@@ -72,6 +75,8 @@ export type GenerationQueuePanelProps = {
     Pick<
       ExploreApi,
       | "cancelQueuedGeneration"
+      | "pauseGenerationQueue"
+      | "resumeGenerationQueue"
       | "markGenerationQueueDoneSeen"
       | "dismissGenerationQueueDone"
       | "clearGenerationQueueDone"
@@ -177,6 +182,7 @@ export function GenerationQueuePanel({
     isLive: isOpen,
   });
   const reorder = useReorderGenerationQueue({ api });
+  const pause = usePauseGenerationQueue({ api });
   const {
     doneEntries,
     failedEntries,
@@ -237,6 +243,18 @@ export function GenerationQueuePanel({
     done: [],
     failed: [],
     unseen_ids: [],
+    paused: false,
+  };
+  const pauseView = getQueuePauseView(snapshot);
+  const togglePause = (clickCount: number) => {
+    // The second click of a double click would undo the first one.
+    if (pause.isPending || clickCount > 1) return;
+    const nextPaused = !snapshot.paused;
+    setFeedback(null);
+    pause.mutate(nextPaused, {
+      onError: () =>
+        setFeedback(`Couldn’t ${nextPaused ? "pause" : "resume"} the queue. Try again.`),
+    });
   };
   const panelState = getQueuePanelState(snapshot, {
     isReordering: reorder.isPending,
@@ -310,8 +328,11 @@ export function GenerationQueuePanel({
     snapshot.active.length +
     doneEntries.length +
     failedEntries.length;
-  const queueToggleAriaLabel =
-    queueCount > 0 ? `Queue, ${queueCount} generations` : "Queue";
+  const queueToggleAriaLabel = [
+    "Queue",
+    ...(queueCount > 0 ? [`${queueCount} generations`] : []),
+    ...(snapshot.paused ? ["paused"] : []),
+  ].join(", ");
   const queueLiveMessage = queueQuery.isLoading
     ? "Loading generation queue…"
     : queueQuery.isError
@@ -346,15 +367,21 @@ export function GenerationQueuePanel({
         aria-label={queueToggleAriaLabel}
         aria-expanded={isOpen}
         aria-controls="generation-queue-panel"
+        leftIcon={
+          snapshot.paused ? <PauseIcon className={styles.queuePausedIcon} /> : undefined
+        }
         rightIcon={
-          queueCount > 0 ? (
+          queueCount > 0 || snapshot.paused ? (
             <Text
               as="span"
               variant="label"
               size="md"
               className={styles.queueToggleCount}
             >
-              ({queueCount})
+              {queueCount > 0 ? `(${queueCount})` : null}
+              {snapshot.paused ? (
+                <span className={styles.queuePausedLabel}> · Paused</span>
+              ) : null}
             </Text>
           ) : undefined
         }
@@ -412,13 +439,6 @@ export function GenerationQueuePanel({
                 </li>
               ))}
             </ul>
-          ) : isQueueEmpty ? (
-            <ResultStatus
-              className={styles.emptyState}
-              icon={<SectionVideosIcon />}
-              title="Nothing in the queue"
-              body="No generations are waiting."
-            />
           ) : (
           <DndContext
             sensors={sensors}
@@ -450,16 +470,40 @@ export function GenerationQueuePanel({
                         onOpen={() => openResult(entry)}
                       />
                     ))}
-                    {snapshot.queued.length > 0 ? (
+                    {/* Also on an empty queue: the user can pause first, then enhance prompts on the
+                        free GPU and queue jobs for later. */}
+                    {queueQuery.data != null ? (
                       <li
                         key="queue-section-header"
                         className={styles.queueSectionHeader}
                         role="presentation"
                       >
                         <span className={styles.srOnly}>
-                          {`Queue, ${snapshot.queued.length} waiting`}
+                          {[
+                            "Queue",
+                            `${snapshot.queued.length} waiting`,
+                            ...(pauseView.statusLabel == null ? [] : [pauseView.statusLabel]),
+                          ].join(", ")}
                         </span>
-                        <span aria-hidden>Queue</span>
+                        <span aria-hidden>
+                          {pauseView.statusLabel == null
+                            ? "Queue"
+                            : `Queue · ${pauseView.statusLabel}`}
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.sectionClear}
+                          // Not `disabled`: that drops the keyboard focus during the request.
+                          aria-disabled={pause.isPending}
+                          aria-label={`${pauseView.actionLabel} queue`}
+                          // A held Enter key clicks again and again.
+                          onKeyDown={(event) => {
+                            if (event.repeat) event.preventDefault();
+                          }}
+                          onClick={(event) => togglePause(event.detail)}
+                        >
+                          {pauseView.actionLabel}
+                        </button>
                       </li>
                     ) : null}
                     {snapshot.queued.map((entry) => (
@@ -476,6 +520,16 @@ export function GenerationQueuePanel({
                         onOpen={() => openResult(entry)}
                       />
                     ))}
+                    {isQueueEmpty ? (
+                      <li key="queue-empty">
+                        <ResultStatus
+                          className={styles.emptyState}
+                          icon={<SectionVideosIcon />}
+                          title="Nothing in the queue"
+                          body="No generations are waiting."
+                        />
+                      </li>
+                    ) : null}
                     {doneEntries.length > 0 ? (
                       <li
                         key="done-section-header"

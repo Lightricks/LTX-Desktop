@@ -106,6 +106,44 @@ def route_reorder_generation_queue(
 
 
 @router.post(
+    "/generation-queue/pause",
+    response_model=RemoteQueueSnapshot,
+    tags=["generations"],
+)
+def route_pause_generation_queue(
+    handler: AppHandler = Depends(get_state_service),
+    remote: RemoteContext = Depends(get_remote_context),
+) -> RemoteQueueSnapshot:
+    return _project_queue(handler.queued_generations.pause_queue(), remote)
+
+
+@router.post(
+    "/generation-queue/resume",
+    response_model=RemoteQueueSnapshot,
+    tags=["generations"],
+)
+def route_resume_generation_queue(
+    handler: AppHandler = Depends(get_state_service),
+    remote: RemoteContext = Depends(get_remote_context),
+) -> RemoteQueueSnapshot:
+    return _project_queue(handler.queued_generations.resume_queue(), remote)
+
+
+@router.post(
+    "/generation-queue/queued/{generation_id}/run-now",
+    response_model=RemoteQueueSnapshot,
+    tags=["generations"],
+)
+def route_run_queued_generation_now(
+    generation_id: str = Path(min_length=1),
+    handler: AppHandler = Depends(get_state_service),
+    remote: RemoteContext = Depends(get_remote_context),
+) -> RemoteQueueSnapshot:
+    _require_remote_generation(handler, generation_id)
+    return _project_queue(handler.queued_generations.run_queued_now(generation_id), remote)
+
+
+@router.post(
     "/generation-queue/done/clear",
     response_model=RemoteQueueSnapshot,
     tags=["generations"],

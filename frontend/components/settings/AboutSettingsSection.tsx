@@ -9,6 +9,7 @@ import type { UpdateStatePayload } from "../../../shared/electron-api-schema";
 
 import { SettingToggle } from "./SettingToggle";
 import {
+  SettingsHint,
   SettingsLinkButton,
   SettingsStack,
   SettingsSubsection,
@@ -92,7 +93,9 @@ function updateStatusDescription(
     case "not-available":
       return "You're on the latest version.";
     default:
-      return "Check manually below, or enable automatic checks.";
+      return autoCheckUpdates
+        ? "New versions are checked for automatically. You can also check now."
+        : "Check manually below, or enable automatic checks.";
   }
 }
 
@@ -115,6 +118,7 @@ export function AboutSettingsSection({
   const [noticesLoading, setNoticesLoading] = useState(false);
   const [modelLicenseText, setModelLicenseText] = useState<string | null>(null);
   const [modelLicenseLoading, setModelLicenseLoading] = useState(false);
+  const [modelLicenseFailed, setModelLicenseFailed] = useState(false);
 
   useEffect(() => {
     void window.electronAPI
@@ -147,12 +151,14 @@ export function AboutSettingsSection({
 
   const handleLoadModelLicense = async () => {
     setModelLicenseLoading(true);
+    setModelLicenseFailed(false);
     try {
       const text = await window.electronAPI.fetchLicenseText();
       setModelLicenseText(text);
       setView("modelLicense");
     } catch (error) {
       logger.error(`Failed to load model license: ${error}`);
+      setModelLicenseFailed(true);
     } finally {
       setModelLicenseLoading(false);
     }
@@ -261,6 +267,11 @@ export function AboutSettingsSection({
         <SettingsLinkButton onClick={() => void handleLoadModelLicense()}>
           {modelLicenseLoading ? "Loading…" : "View model license"}
         </SettingsLinkButton>
+        {modelLicenseFailed ? (
+          <SettingsHint variant="warning">
+            Could not load the license. Check your internet connection and try again.
+          </SettingsHint>
+        ) : null}
       </SettingsSubsection>
 
       <SettingsSubsection

@@ -256,6 +256,7 @@ export function FeatureFormScreen<TId extends HomeFeatureId, TCreateBody, TConte
       enhanceProvider={enhance.enhanceProvider}
       canToggleEnhanceProvider={enhance.canToggleEnhanceProvider}
       onEnhanceProviderChange={enhance.setEnhanceProvider}
+      enhanceProviderOptions={enhance.enhanceProviderOptions}
       canGenerate={form.canGenerate && !enhance.isEnhancing && generateEnabled}
       isUnavailable={form.isUnavailable}
       isCreating={form.isCreating}

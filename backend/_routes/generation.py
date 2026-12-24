@@ -60,7 +60,7 @@ def route_generate(
         "model": req.model,
         "resolution": req.resolution,
         "fps": req.fps,
-        "prompt_provenance": handler.prompt_enhancement.preview_prompt_provenance(
+        **handler.prompt_enhancement.preview_prompt_analytics(
             req.prompt,
             provenance=req.promptProvenance,
             explore_generation=False,

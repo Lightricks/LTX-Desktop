@@ -1625,6 +1625,8 @@ class FakeServices:
     a2v_pipeline: FakeA2VPipeline = field(default_factory=FakeA2VPipeline)
     retake_pipeline: FakeRetakePipeline = field(default_factory=FakeRetakePipeline)
     prompt_enhancer_pipeline: FakePromptEnhancerPipeline = field(default_factory=FakePromptEnhancerPipeline)
+    # The Qwen enhancer is its own instance, so a test sees which local model ran.
+    qwen_enhancer: FakePromptEnhancerPipeline = field(default_factory=FakePromptEnhancerPipeline)
 
     def __post_init__(self) -> None:
         FakeFastVideoPipeline.bind_singleton(self.fast_video_pipeline)

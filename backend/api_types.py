@@ -93,6 +93,8 @@ from inference.types import (
 
 NonEmptyPrompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 LocalAssistantModel = Literal["qwen3.5:9b"]
+# Who runs Enhance: "local" is the on-device Gemma, "qwen" the assistant's local Qwen, "api" Gemini.
+EnhanceProvider = Literal["local", "qwen", "api"]
 
 
 class NagParams(BaseModel):
@@ -1906,9 +1908,9 @@ class EnhancePromptRequest(BaseModel):
     aspectRatio: LTXVideoGenAspectRatio | None = None
     resolution: LTXVideoGenResolution | None = None
     # "local" runs the on-device Gemma text encoder (default, matches every existing caller);
-    # "api" calls Gemini's hosted API instead — no local checkpoint required, gated on
-    # AppSettings.gemini_api_key being set.
-    provider: Literal["local", "api"] = "local"
+    # "qwen" runs the downloaded assistant Qwen; "api" calls Gemini's hosted API instead — no
+    # local checkpoint required, gated on AppSettings.gemini_api_key being set.
+    provider: EnhanceProvider = "local"
     # "video" (default, matches every existing caller) routes through the video-catalog LoRA/
     # IC-LoRA/conditioning-type selection below. "image" is Z-Image-Turbo generation/editing —
     # no catalog LoRA concept, so none of loraCatalogIds/icLoraId/conditioningType apply;
@@ -2027,7 +2029,7 @@ class DescribeMsrReferencesRequest(BaseModel):
 
     subjectAssetIds: list[str] = Field(default_factory=lambda: [], max_length=4)
     sceneAssetId: str | None = None
-    provider: Literal["local", "api"] = "local"
+    provider: EnhanceProvider = "local"
 
     @model_validator(mode="after")
     def _has_an_image(self) -> "DescribeMsrReferencesRequest":
@@ -2057,7 +2059,7 @@ class EnhanceMsrScriptRequest(BaseModel):
 
     descriptions: str = Field(default="", max_length=4000)
     script: NonEmptyPrompt = Field(max_length=4000)
-    provider: Literal["local", "api"] = "local"
+    provider: EnhanceProvider = "local"
     # The clip length, so the rewrite can give each shot a length that adds up to it.
     seconds: float | None = Field(default=None, gt=0, le=60)
     # Each subject's role, so the rewrite neither places a thing like a character nor frames it in a two-shot.
@@ -2078,7 +2080,10 @@ class PromptEnhancerStatusResponse(BaseModel):
     exploreAutoEnhancePrompts: bool
     hasGeminiApiKey: bool
     localEnhancementSupported: bool
-    defaultProvider: Literal["local", "api"]
+    defaultProvider: EnhanceProvider
+    # The assistant's Qwen and its runtime are downloaded, so Enhance can run on it.
+    # localEnhancementSupported stays about Gemma.
+    qwenEnhancementSupported: bool = False
     canToggleProvider: bool
     showManualEnhance: bool
     nagUnavailableReason: str | None = None
@@ -2337,6 +2342,8 @@ class QueueEntry(BaseModel):
     # Live queue facts, never stored. A queued or finished row is always cancellable.
     cancellable: bool = True
     api_status: ApiActivityStatus | None = None
+    # The user started this queued job during the pause, so the pause does not hold it.
+    runs_during_pause: bool = False
 
 
 class QueueSnapshot(BaseModel):
@@ -2347,6 +2354,8 @@ class QueueSnapshot(BaseModel):
     done: list[QueueEntry] = Field(default_factory=list[QueueEntry])
     failed: list[QueueEntry] = Field(default_factory=list[QueueEntry])
     unseen_ids: list[str] = Field(default_factory=list[str])
+    # No queued job starts on the local lane. A running job still finishes.
+    paused: bool = False
 
 
 class IngestAssetRequest(BaseModel):

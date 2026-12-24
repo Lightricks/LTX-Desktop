@@ -46,6 +46,8 @@ fields only).
 | `lora_catalog_ids` | string[]                                        | Built-in adapters only                        | Built-in adapters only                                         |
 | `has_custom_lora`  | bool                                            | True if a custom LoRA is present (never its path) | True if a custom LoRA is present (never its path)            |
 | `prompt_provenance`| `raw` \| `manually-enhanced` \| `auto-enhanced` | Label only, never text                        | Label only, never text                                         |
+| `prompt_enhancer`  | `gemma` \| `qwen` \| `gemini` \| `ltx-api` \| `fal` | Auto-enhanced runs only: who rewrites the prompt (`fal` is fal's own expansion on an image job) | Auto-enhanced runs only: `gemma`, `qwen`, or `ltx-api` |
+| `prompt_enhancer_local` | bool                                       | Set with `prompt_enhancer`: true for `gemma` and `qwen` | Set with `prompt_enhancer`                          |
 | `output_count`     | int                                             | Absent (queue is video-only)                  | Image generations only                                         |
 | `ram_gb`           | number                                          | Electron-appended total system RAM            | Electron-appended total system RAM                             |
 | `gpu_name`         | string?                                         | Electron-appended OS-level GPU name (may be the iGPU on hybrids) | Electron-appended OS-level GPU name                 |

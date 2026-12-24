@@ -37,7 +37,7 @@ LOCAL_ASSISTANT_MODELS: dict[LocalAssistantModel, AssistantModelSpec] = {
 def assistant_model_spec(model: str) -> AssistantModelSpec:
     spec = LOCAL_ASSISTANT_MODELS.get(cast(LocalAssistantModel, model))
     if spec is None:
-        raise AssistantModelError("Unknown local assistant model. Choose Qwen in Settings > Assistant.")
+        raise AssistantModelError("Unknown local assistant model. Choose Qwen in Settings > Models.")
     return spec
 
 

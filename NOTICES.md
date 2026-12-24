@@ -10,7 +10,7 @@ used by LTX Desktop.
 - **LTX-2**
   Copyright (c) Lightricks Ltd.
   License: LTX-2 Community License
-  https://github.com/Lightricks/LTX-2/blob/main/LICENSE
+  https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2
 
 - **Gemma 3**
   Copyright (c) Google LLC.

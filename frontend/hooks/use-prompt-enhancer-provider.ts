@@ -3,12 +3,17 @@ import { ApiClient } from '../lib/api-client'
 import { useAppSettings } from '../contexts/AppSettingsContext'
 import {
   type EnhanceProvider,
+  defaultEnhanceProvider,
+  enhanceProviderFromSettings,
+  enhanceProviderSettingsPatch,
   resolveUsableEnhanceProvider,
 } from '../lib/enhance-provider'
+import { enhanceProviderMenuOptions } from '../lib/enhance-ui-copy'
 
 export {
   resolveUsableEnhanceProvider,
   type EnhanceProvider,
+  defaultEnhanceProvider,
 } from '../lib/enhance-provider'
 
 interface UsePromptEnhancerProviderResult {
@@ -23,8 +28,10 @@ interface UsePromptEnhancerProviderResult {
   // it does NOT overwrite the persisted preference, which only an explicit setProviderPreference
   // call changes.
   provider: EnhanceProvider
-  // Split Enhance control: both local Gemma and Gemini API are available (requires a Gemini key).
+  // Split Enhance control: at least two of local Gemma, local Qwen and Gemini API are available.
   canToggleProvider: boolean
+  // The rows of the provider menu: Local (Qwen) only once Qwen is downloaded.
+  providerOptions: ReturnType<typeof enhanceProviderMenuOptions>
   setProviderPreference: (provider: EnhanceProvider) => void
 }
 
@@ -34,16 +41,20 @@ interface UsePromptEnhancerProviderResult {
 // mode.
 export function usePromptEnhancerProvider(enabled: boolean): UsePromptEnhancerProviderResult {
   const {
-    settings: { hasGeminiApiKey, promptEnhancerProviderPreference },
+    settings: { hasGeminiApiKey, promptEnhancerProviderPreference, localPromptEnhancer },
     updateSettings,
     forceApiGenerations,
     modelsVersion,
   } = useAppSettings()
 
   const [isLocalEncoderUsable, setIsLocalEncoderUsable] = useState(false)
+  const [hasQwen, setHasQwen] = useState(false)
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    void ApiClient.getPromptEnhancer().then((result) => {
+      if (!cancelled) setHasQwen(result.ok && result.data.qwenEnhancementSupported === true)
+    })
     void ApiClient.getTextEncoderRecommendation().then((result) => {
       // Deliberately not cp_to_download: the encoder that runs generations isn't always the one
       // that can enhance (LTX 2.5's encodes only, and enhances from a separate checkpoint), so
@@ -62,20 +73,18 @@ export function usePromptEnhancerProvider(enabled: boolean): UsePromptEnhancerPr
   // also folds in the user's own preference to use the LTX API for VIDEO specifically — that's
   // unrelated to whether the much smaller Gemma text encoder can run locally right now).
   const hasLocalTextEncoder = isLocalEncoderUsable && !forceApiGenerations
-  const canToggleProvider = hasLocalTextEncoder && hasGeminiApiKey
-  const preference: EnhanceProvider | null =
-    promptEnhancerProviderPreference === 'api' || promptEnhancerProviderPreference === 'local'
-      ? promptEnhancerProviderPreference
-      : null
+  const canToggleProvider = Number(hasLocalTextEncoder) + Number(hasQwen) + Number(hasGeminiApiKey) >= 2
+  const preference = enhanceProviderFromSettings(promptEnhancerProviderPreference, localPromptEnhancer)
   const provider = resolveUsableEnhanceProvider({
     preference,
     hasGeminiApiKey,
     hasLocalTextEncoder,
-    fallback: hasLocalTextEncoder ? 'local' : 'api',
+    hasQwen,
+    fallback: defaultEnhanceProvider({ hasLocalTextEncoder, hasQwen, localPromptEnhancer }),
   })
 
   const setProviderPreference = (next: EnhanceProvider) => {
-    updateSettings({ promptEnhancerProviderPreference: next })
+    updateSettings(enhanceProviderSettingsPatch(next))
   }
 
   return {
@@ -83,6 +92,7 @@ export function usePromptEnhancerProvider(enabled: boolean): UsePromptEnhancerPr
     hasGeminiApiKey,
     provider,
     canToggleProvider,
+    providerOptions: enhanceProviderMenuOptions(hasQwen, hasLocalTextEncoder),
     setProviderPreference,
   }
 }

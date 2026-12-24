@@ -87,7 +87,7 @@ describe("feature chrome model", () => {
     assert.equal(details.rows[3]?.value, "LTX");
     assert.equal(
       details.rows[3]?.href,
-      "https://github.com/Lightricks/LTX-2/blob/main/LICENSE",
+      "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2",
     );
     assert.deepEqual(details.externalLink, {
       label: "Hugging Face",

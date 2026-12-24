@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
 import type { EnhanceProvider } from "@/hooks/use-prompt-enhancer-provider";
-import { resolveUsableEnhanceProvider } from "@/lib/enhance-provider";
+import { isEnhanceProviderReady, resolveUsableEnhanceProvider } from "@/lib/enhance-provider";
+import { enhanceProviderMenuOptions } from "@/lib/enhance-ui-copy";
 
 import { useExploreRuntime } from "../runtime/ExploreRuntime";
 import { resolveShowManualEnhance } from "./manualEnhanceVisibility";
@@ -22,10 +23,12 @@ export function useEnhanceProviderChoice() {
 
   const hasGeminiApiKey = status?.hasGeminiApiKey ?? false;
   const hasLocalTextEncoder = status?.localEnhancementSupported ?? false;
+  const hasQwen = status?.qwenEnhancementSupported ?? false;
   const enhanceProvider = resolveUsableEnhanceProvider({
     preference: providerOverride,
     hasGeminiApiKey,
     hasLocalTextEncoder,
+    hasQwen,
     fallback: status?.defaultProvider ?? "api",
   });
   const showManualEnhance = resolveShowManualEnhance(
@@ -33,6 +36,17 @@ export function useEnhanceProviderChoice() {
     status?.showManualEnhance,
   );
   const canToggleEnhanceProvider = status?.canToggleProvider ?? false;
+  // The chosen provider can run now: Gemma, Qwen, or Gemini with a key.
+  const enhanceProviderReady = isEnhanceProviderReady(enhanceProvider, {
+    hasGeminiApiKey,
+    hasLocalTextEncoder,
+    hasQwen,
+  });
+  const enhanceProviderOptions = useMemo(
+    // Home and the phone have no way to ask for a key, so Gemini shows only once one is saved.
+    () => enhanceProviderMenuOptions(hasQwen, hasLocalTextEncoder, hasGeminiApiKey),
+    [hasQwen, hasLocalTextEncoder, hasGeminiApiKey],
+  );
 
   const setEnhanceProvider = useCallback(
     (provider: EnhanceProvider) => {
@@ -47,7 +61,9 @@ export function useEnhanceProviderChoice() {
       hasGeminiApiKey,
       hasLocalTextEncoder,
       enhanceProvider,
+      enhanceProviderReady,
       canToggleEnhanceProvider,
+      enhanceProviderOptions,
       showManualEnhance,
       setEnhanceProvider,
       status,
@@ -56,7 +72,9 @@ export function useEnhanceProviderChoice() {
       hasGeminiApiKey,
       hasLocalTextEncoder,
       enhanceProvider,
+      enhanceProviderReady,
       canToggleEnhanceProvider,
+      enhanceProviderOptions,
       showManualEnhance,
       setEnhanceProvider,
       status,

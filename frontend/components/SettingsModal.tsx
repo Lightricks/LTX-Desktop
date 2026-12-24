@@ -176,7 +176,7 @@ function GeminiModelSelect({
       {select}
       <SettingsHint>
         Gemini chat models only — powers the Gemini API enhance option and timeline gap
-        suggestions. Local Gemma enhance runs on-device and does not use this key.
+        suggestions. Local enhance (Gemma or Qwen) runs on-device and does not use this key.
       </SettingsHint>
       {selectedDescription ? (
         <Text as="p" variant="body" size="xs" className={contentStyles.textSecondary}>
@@ -497,6 +497,12 @@ export function SettingsScreen({
                           promptEnhancerEnabled: !settings.promptEnhancerEnabled,
                         })
                       }
+                      onToggleQwenEnhance={() =>
+                        updateSettings({
+                          localPromptEnhancer:
+                            settings.localPromptEnhancer === "qwen" ? "gemma" : "qwen",
+                        })
+                      }
                     />
                   </div>
                   <SettingToggle
@@ -647,7 +653,8 @@ export function SettingsScreen({
                 statusBadge={
                   <SettingsKeyStatus
                     configured={settings.hasLtxApiKey}
-                    required
+                    required={forceApiGenerations}
+                    missingLabel="Optional"
                   />
                 }
                 input={
@@ -708,10 +715,13 @@ export function SettingsScreen({
               />
 
               <ApiKeySettingsBlock
-                title="Fal"
-                description="Generate or edit images with Z Image Turbo when API generations are on."
+                title="fal"
+                description="Cloud image generation with Z Image Turbo, and image editing in Gen Space."
                 statusBadge={
-                  settings.hasFalApiKey ? <SettingsKeyStatus configured /> : null
+                  <SettingsKeyStatus
+                    configured={settings.hasFalApiKey}
+                    missingLabel="Optional"
+                  />
                 }
                 input={
                   <LtxApiKeyInput
@@ -721,7 +731,7 @@ export function SettingsScreen({
                     placeholder={
                       settings.hasFalApiKey
                         ? "Enter a new key to replace"
-                        : "Enter your FAL AI API key"
+                        : "Enter your fal API key"
                     }
                     stopPropagation
                   />
@@ -739,7 +749,7 @@ export function SettingsScreen({
                       setFalApiKeyInput("");
                     },
                     (message) => window.alert(message),
-                    "Could not remove your FAL API key.",
+                    "Could not remove your fal API key.",
                   );
                 }}
                 onReplace={() => {
@@ -765,7 +775,7 @@ export function SettingsScreen({
                       window.electronAPI.openFalApiKeyPage();
                     }}
                   >
-                    Get FAL API key
+                    Get fal API key
                   </button>
                 }
               />
@@ -774,7 +784,7 @@ export function SettingsScreen({
                 sectionRef={geminiSectionRef}
                 className="scroll-mt-2"
                 title="Gemini"
-                description="Timeline gap suggestions and the Gemini enhance option."
+                description="The Gemini assistant, the Gemini enhance option, and timeline gap suggestions."
                 statusBadge={
                   <SettingsKeyStatus
                     configured={settings.hasGeminiApiKey}

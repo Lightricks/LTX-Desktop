@@ -34,7 +34,7 @@ Open **Settings** from the bottom of the sidebar.
 
 | Tab | What it controls |
 | --- | --- |
-| **General** | Appearance (theme: system, light, or dark); auto-enhance for local and API generation; fast decode (faster video decode with slightly lower fidelity); text encoding (LTX API or local encoder); NVIDIA performance options (Torch Compile and diffusion stage cache, experimental); Apple Silicon performance options (faster Fast decode, experimental, Mac only); anonymous analytics |
+| **General** | Appearance (theme: system, light, or dark); auto-enhance for local and API generation; which local model Enhance uses (Gemma or Qwen); fast decode (faster video decode with slightly lower fidelity); text encoding (LTX API or local encoder); NVIDIA performance options (Torch Compile and diffusion stage cache, experimental); Apple Silicon performance options (faster Fast decode, experimental, Mac only); anonymous analytics |
 | **Models** | Download and manage checkpoints, LoRAs, and encoder models. See [Managing models](models-and-loras.md#managing-models). Hidden in API-only mode |
 | **Legacy** | Options for Gen Space and the Video Editor: project assets folder, default base model, preference for cloud video and image generation, and seed lock |
 | **API Keys** | Optional LTX, fal, and Gemini keys. The app checks a key before it saves it, and you can remove a saved key |

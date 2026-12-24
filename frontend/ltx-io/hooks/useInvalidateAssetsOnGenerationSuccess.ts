@@ -46,11 +46,7 @@ export function useInvalidateAssetsOnGenerationSuccess() {
       refetchInterval: (query: { state: GenerationPollQueryState }) =>
         generationRefetchInterval(
           generationPolling,
-          {
-            data: query.state.data,
-            error: query.state.error,
-            fetchFailureCount: query.state.fetchFailureCount,
-          },
+          query.state,
           false,
         ),
     })),

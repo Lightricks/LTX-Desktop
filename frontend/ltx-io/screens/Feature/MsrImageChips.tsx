@@ -1,52 +1,37 @@
 import type { ReactNode } from "react";
 
-import { useAsset } from "../../hooks/useAsset";
-import { useExploreRuntime } from "../../runtime/ExploreRuntime";
-
 import styles from "./MsrImageChips.module.scss";
+import { MsrImageThumb } from "./MsrImageThumb";
+import { imageLabel } from "./msrScriptTokens";
 import type { AssetRef } from "./types";
 
-function ImageChip({
-  label,
-  image,
-  onInsert,
-}: {
-  label: string;
-  image: AssetRef;
-  onInsert: () => void;
-}) {
-  const { mediaUrlForAsset } = useExploreRuntime();
-  const asset = useAsset(image.assetId).data;
-  const url = asset ? mediaUrlForAsset(asset) : null;
-  return (
-    <button type="button" className={styles.chip} onClick={onInsert}>
-      {url ? <img className={styles.thumb} src={url} alt="" /> : null}
-      {label}
-    </button>
-  );
-}
-
-/** One chip per image of the cast. A click writes "Image N" into the script at the cursor. */
+/** One chip per image of the cast. A click adds that image's token to the script. */
 export function MsrImageChips({
   images,
-  insertText,
+  onInsert,
+  disabled,
 }: {
   /** The subject images in order, then the scene. */
   images: readonly AssetRef[];
-  insertText: (text: string) => void;
+  onInsert: (number: number) => void;
+  disabled?: boolean;
 }): ReactNode {
   if (images.length === 0) return null;
   return (
     <div className={styles.row}>
       {images.map((image, index) => (
-        <ImageChip
+        <button
           key={`${index}-${image.assetId}`}
-          label={`Image ${index + 1}`}
-          image={image}
-          onInsert={() => insertText(`Image ${index + 1}`)}
-        />
+          type="button"
+          className={styles.chip}
+          disabled={disabled}
+          onClick={() => onInsert(index + 1)}
+        >
+          <MsrImageThumb image={image} className={styles.thumb} />
+          {imageLabel(index + 1)}
+        </button>
       ))}
-      <span className={styles.hint}>Click to insert at the cursor</span>
+      <span className={styles.hint}>Type @ or click an image to add it</span>
     </div>
   );
 }

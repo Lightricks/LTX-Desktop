@@ -31,11 +31,7 @@ export function generationQueueQueryOptions({
     refetchInterval: (query: { state: QueuePollQueryState }) =>
       queueRefetchInterval(
         generationPolling,
-        {
-          data: query.state.data,
-          error: query.state.error,
-          fetchFailureCount: query.state.fetchFailureCount,
-        },
+        query.state,
         isLive,
       ),
   };

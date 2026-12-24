@@ -300,11 +300,11 @@ class _BlockingClaimDb(SqliteStore):
         self.claim_started = threading.Event()
         self.allow_claim = threading.Event()
 
-    def claim_next_queued(self, lane: str = "local") -> GenerationRecord | None:
+    def claim_next_queued(self, lane: str = "local", only_ids=None) -> GenerationRecord | None:
         self.claim_started.set()
         if not self.allow_claim.wait(timeout=2.0):
             raise RuntimeError("claim was not released")
-        return super().claim_next_queued(lane)
+        return super().claim_next_queued(lane, only_ids)
 
 
 class _BlockAfterClaimDb(SqliteStore):
@@ -313,8 +313,8 @@ class _BlockAfterClaimDb(SqliteStore):
         self.claimed = threading.Event()
         self.allow_continue = threading.Event()
 
-    def claim_next_queued(self, lane: str = "local") -> GenerationRecord | None:
-        claimed = super().claim_next_queued(lane)
+    def claim_next_queued(self, lane: str = "local", only_ids=None) -> GenerationRecord | None:
+        claimed = super().claim_next_queued(lane, only_ids)
         if claimed is not None:
             self.claimed.set()
             if not self.allow_continue.wait(timeout=2.0):

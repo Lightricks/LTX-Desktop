@@ -65,9 +65,11 @@ def test_remote_status_shows_manual_enhance_when_auto_is_off(test_state) -> None
 
 
 def test_remote_status_falls_back_to_local_without_gemini_key(
-    test_state, create_fake_model_files
+    test_state, fake_services, create_fake_model_files
 ) -> None:
     create_fake_model_files(model_id=_LOCAL_ENHANCER_MODEL_ID)
+    # Gemma is the only local enhancer; with Qwen too there would be a choice to make.
+    fake_services.assistant_models.models.clear()
     test_state.state.app_settings.gemini_api_key = ""
     app = create_remote_app(handler=test_state, remote_token="pair-token")
     with TestClient(app) as client:

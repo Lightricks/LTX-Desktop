@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { createApiClient } from "../../lib/api-client.ts";
+import { queryClient as appQueryClient } from "../../lib/queryClient.ts";
 import {
   DESKTOP_GENERATION_POLLING_POLICY,
   CLOSED_QUEUE_POLL_INTERVAL_MS,
@@ -25,6 +26,7 @@ import {
   type ReorderGenerationQueueRequest,
 } from "./generationQueryKeys.ts";
 import { generationQueueQueryOptions } from "./useGenerationQueue.ts";
+import { usePauseGenerationQueue } from "./usePauseGenerationQueue.ts";
 import { useReorderGenerationQueue } from "./useReorderGenerationQueue.ts";
 
 const generation = {
@@ -45,6 +47,7 @@ const emptySnapshot = {
   done: [],
   failed: [],
   unseen_ids: [],
+  paused: false,
 };
 
 const optimisticSnapshot = {
@@ -56,6 +59,7 @@ const optimisticSnapshot = {
   done: [],
   failed: [],
   unseen_ids: [],
+  paused: false,
 };
 
 const serverSnapshot = {
@@ -67,7 +71,10 @@ const serverSnapshot = {
   done: [],
   failed: [],
   unseen_ids: [],
+  paused: false,
 };
+
+const NO_FAILURE = { error: null, dataUpdatedAt: 0, errorUpdatedAt: 0, errorUpdateCount: 0 };
 
 describe("generation queue query key", () => {
   it("uses a global generation-queue key", () => {
@@ -83,10 +90,10 @@ describe("open queue panel polling", () => {
       isLive: true,
     });
     const emptyQuery = {
-      state: { data: emptySnapshot, error: null, fetchFailureCount: 0 },
+      state: { data: emptySnapshot, ...NO_FAILURE },
     };
     const busyQuery = {
-      state: { data: optimisticSnapshot, error: null, fetchFailureCount: 0 },
+      state: { data: optimisticSnapshot, ...NO_FAILURE },
     };
 
     assert.equal(options.enabled, true);
@@ -115,7 +122,7 @@ describe("open queue panel polling", () => {
       isLive: false,
     });
     const emptyQuery = {
-      state: { data: emptySnapshot, error: null, fetchFailureCount: 0 },
+      state: { data: emptySnapshot, ...NO_FAILURE },
     };
 
     assert.equal(options.enabled, true);
@@ -140,7 +147,7 @@ describe("open queue panel polling", () => {
       isLive: true,
     });
     const query = {
-      state: { data: optimisticSnapshot, error: null, fetchFailureCount: 0 },
+      state: { data: optimisticSnapshot, ...NO_FAILURE },
     };
 
     assert.equal(desktop.refetchInterval(query), 1000);
@@ -271,6 +278,80 @@ describe("generation queue client", () => {
     );
   });
 
+  it("keeps the pause result when a poll that began during the request returns late", async () => {
+    // Bug caught: the late poll writes the old state over the new one, so the pause disappears.
+    const queryClient = new QueryClient();
+    let finishPoll = () => {};
+    let poll: Promise<unknown> = Promise.resolve();
+    const pausedResult = { ok: true, status: 200, data: { ...emptySnapshot, paused: true } };
+    const api = {
+      pauseGenerationQueue: async () => {
+        poll = queryClient
+          .fetchQuery({
+            queryKey: generationQueryKeys.queue,
+            queryFn: () =>
+              new Promise((resolve) => {
+                finishPoll = () => resolve(emptySnapshot);
+              }),
+          })
+          .catch(() => {});
+        return pausedResult;
+      },
+      resumeGenerationQueue: async () => pausedResult,
+    } as unknown as Parameters<typeof usePauseGenerationQueue>[0]["api"];
+    let mutateAsync: ReturnType<typeof usePauseGenerationQueue>["mutateAsync"] | undefined;
+    function MutationCapture() {
+      mutateAsync = usePauseGenerationQueue({ api }).mutateAsync;
+      return null;
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(MutationCapture),
+      ),
+    );
+    assert.ok(mutateAsync);
+    await mutateAsync(true);
+    finishPoll();
+    await poll;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const cached = queryClient.getQueryData<ExploreQueueSnapshot>(generationQueryKeys.queue);
+    assert.equal(cached?.paused, true);
+  });
+
+  it("holds Pause until the internet returns, although the backend is local", async () => {
+    const paths: string[] = [];
+    const api = createApiClient(async (path) => {
+      paths.push(path);
+      return new Response(JSON.stringify({ ...emptySnapshot, paused: true }), { status: 200 });
+    });
+    let mutate: ReturnType<typeof usePauseGenerationQueue>["mutate"] | undefined;
+    function MutationCapture() {
+      mutate = usePauseGenerationQueue({ api }).mutate;
+      return null;
+    }
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: appQueryClient },
+        createElement(MutationCapture),
+      ),
+    );
+    assert.ok(mutate);
+
+    onlineManager.setOnline(false);
+    try {
+      mutate(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(paths, ["/api/generation-queue/pause"]);
+    } finally {
+      onlineManager.setOnline(true);
+      appQueryClient.clear();
+    }
+  });
+
   it("reads a single active entry, a list or null as a list", () => {
     // Bug caught: a cached or older snapshot with one active entry breaks the queue panel.
     const entry = {
@@ -307,7 +388,7 @@ describe("generation queue client", () => {
 
   it("goes idle only when no job runs in any lane", () => {
     // Bug caught: an empty active list is not null, so polling never slowed down.
-    const state = { error: null, fetchFailureCount: 0 };
+    const state = { ...NO_FAILURE };
     const idle = queueRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, { ...state, data: { active: [], queued: [] } }, true);
     const running = queueRefetchInterval(DESKTOP_GENERATION_POLLING_POLICY, { ...state, data: { active: [{}, {}], queued: [] } }, true);
 

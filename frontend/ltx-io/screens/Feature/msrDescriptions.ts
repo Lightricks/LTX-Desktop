@@ -278,7 +278,7 @@ export type ImageRenumbering = ReadonlyMap<number, number | null>;
 /** What a mention of a removed image becomes, so the user sees it and rewrites the line. */
 export const REMOVED_IMAGE = "[removed image]";
 
-const IMAGE_MENTION = /\bImage\s*(\d+)(?!\d)/gi;
+export const IMAGE_MENTION = /\bImage\s*(\d+)(?!\d)/gi;
 
 /** The text with each `Image N` moved to its new number, in one pass so numbers do not chain. */
 export function renumberImages(text: string, renumbering: ImageRenumbering): string {

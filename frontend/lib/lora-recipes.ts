@@ -1,8 +1,6 @@
 import { paths } from "../paths.ts";
 
-const LTX_LICENSE_URL = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE";
-const LTX_HF_LICENSE_URL =
-  "https://huggingface.co/Lightricks/LTX-2/blob/main/LICENSE";
+const LTX_LICENSE_URL = "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2";
 
 export type LoraRecipeListing = {
   readonly blurb: string;
@@ -192,7 +190,7 @@ export const LORA_RECIPES = [
       affiliation: "ltx",
       baseModel: "ltx-2.3-fast",
       licenseName: "LTX-2 Community License",
-      licenseUrl: LTX_HF_LICENSE_URL,
+      licenseUrl: LTX_LICENSE_URL,
       huggingfaceUrl:
         "https://huggingface.co/Lightricks/LTX-2.3-22b-LoRA-Cinemagraph",
     },
@@ -222,7 +220,7 @@ export const LORA_RECIPES = [
       affiliation: "ltx",
       baseModel: "ltx-2.3-fast",
       licenseName: "LTX-2 Community License",
-      licenseUrl: LTX_HF_LICENSE_URL,
+      licenseUrl: LTX_LICENSE_URL,
       huggingfaceUrl:
         "https://huggingface.co/Lightricks/LTX-2-19b-LoRA-Camera-Control-Jib-Up",
     },
@@ -252,7 +250,7 @@ export const LORA_RECIPES = [
       affiliation: "ltx",
       baseModel: "ltx-2.3-fast",
       licenseName: "LTX-2 Community License",
-      licenseUrl: LTX_HF_LICENSE_URL,
+      licenseUrl: LTX_LICENSE_URL,
       huggingfaceUrl:
         "https://huggingface.co/Lightricks/LTX-2-19b-LoRA-Camera-Control-Jib-Down",
     },
@@ -282,7 +280,7 @@ export const LORA_RECIPES = [
       affiliation: "ltx",
       baseModel: "ltx-2.3-fast",
       licenseName: "LTX-2 Community License",
-      licenseUrl: LTX_HF_LICENSE_URL,
+      licenseUrl: LTX_LICENSE_URL,
       huggingfaceUrl:
         "https://huggingface.co/Lightricks/LTX-2-19b-LoRA-Camera-Control-Dolly-In",
     },
@@ -311,7 +309,7 @@ export const LORA_RECIPES = [
       affiliation: "ltx",
       baseModel: "ltx-2.3-fast",
       licenseName: "LTX-2 Community License",
-      licenseUrl: LTX_HF_LICENSE_URL,
+      licenseUrl: LTX_LICENSE_URL,
       huggingfaceUrl:
         "https://huggingface.co/Lightricks/LTX-2-19b-LoRA-Camera-Control-Dolly-Out",
     },

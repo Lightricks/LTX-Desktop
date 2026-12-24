@@ -21,15 +21,18 @@ import {
   useCancelGeneration,
 } from "../../hooks/useCancelGeneration";
 import { useConfirmDeleteAction } from "../../hooks/useConfirmDeleteAction";
+import { useGenerationQueue } from "../../hooks/useGenerationQueue";
 import { useImageEnhance } from "../../hooks/useImageEnhance";
+import { useRunQueuedGenerationNow } from "../../hooks/usePauseGenerationQueue";
 import { isInFlightGeneration } from "../../lib/resultsFeedModel";
 import { useExploreRuntime } from "../../runtime/ExploreRuntime";
+import { isHeldByQueuePause, isNextInQueue } from "../GenerationQueue/generationQueuePanelModel";
 
 import styles from "./ImageGenerator.module.scss";
 import { ImageProviderPicker } from "./ImageProviderPicker";
 import { FormOptionControl } from "../../screens/Feature/fields/FormOptionControl";
 import { ImageSizeFields } from "./ImageSizeFields";
-import { imageFailureMessage } from "./imageFailureMessage";
+import { imageCancelErrorMessage, imageFailureMessage } from "./imageFailureMessage";
 import {
   type ImageAspect,
   aspectRatioNumber,
@@ -76,6 +79,13 @@ export function ImageGenerator({
   } = useOwnedGeneration();
   const cancel = useCancelGeneration();
   const confirmDelete = useConfirmDeleteAction();
+  const queue = useGenerationQueue({
+    api: runtime.api,
+    generationPolling: runtime.generationPolling,
+    isLive: false,
+  });
+  const runNow = useRunQueuedGenerationNow({ api: runtime.api });
+  const heldByPause = isHeldByQueuePause(generation, queue.data);
   const isCancelling =
     cancel.isPending ||
     generation?.status === "cancelling" ||
@@ -136,6 +146,7 @@ export function ImageGenerator({
   const showPreview = hasStarted;
   const failed = createError !== null || generation?.status === "failed";
   const showCancel = generation !== undefined && isInFlightGeneration(generation);
+  const cancelError = showCancel ? imageCancelErrorMessage(cancel, generation.id) : null;
 
   const generate = () => {
     if (!canGenerate || provider === null) return;
@@ -193,6 +204,7 @@ export function ImageGenerator({
                     ? enhance.setEnhanceProvider
                     : undefined
                 }
+                providerOptions={enhance.enhanceProviderOptions}
               />
               {enhance.enhanceError ? (
                 <span className={styles.error} role="alert">
@@ -249,6 +261,11 @@ export function ImageGenerator({
                 : ""}
           </span>
         ) : null}
+        {cancelError ? (
+          <span className={styles.error} role="alert">
+            {cancelError}
+          </span>
+        ) : null}
         {generation?.status === "cancelled" ? (
           <Text as="p" variant="body" size="md" className={styles.status}>
             Cancelled
@@ -270,10 +287,32 @@ export function ImageGenerator({
             ) : null}
             {inFlight ? (
               <div className={styles.previewStatus}>
-                <ActivityCircular size={28} />
+                {heldByPause ? null : <ActivityCircular size={28} />}
                 <Text as="span" variant="body" size="md">
-                  {generation?.status === "queued" ? "Waiting in the queue" : "Generating"}
+                  {heldByPause
+                    ? "Queue paused"
+                    : generation?.status === "queued"
+                      ? isNextInQueue(generation, queue.data)
+                        ? "Next in the queue"
+                        : "Waiting in the queue"
+                      : "Generating"}
                 </Text>
+                {/* Resume would also start the waiting videos after this image. */}
+                {heldByPause && generation ? (
+                  <Button
+                    appearance="neutral"
+                    hierarchy="primary"
+                    size="sm"
+                    label="Run this image now"
+                    disabled={runNow.isPending}
+                    onClick={() => runNow.mutate(generation.id)}
+                  />
+                ) : null}
+                {heldByPause && runNow.isError && runNow.variables === generation?.id ? (
+                  <span className={styles.error} role="alert">
+                    Couldn’t start the image. Try again.
+                  </span>
+                ) : null}
               </div>
             ) : previewUrl ? null : (
               <Text as="span" variant="body" size="md" className={styles.previewEmpty}>

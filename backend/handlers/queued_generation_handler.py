@@ -121,6 +121,7 @@ from services.generation_queue.orphans import (
     cancel_provider_orphans_in_background,
     forget_in,
 )
+from services.generation_queue.pause import QueuePause
 from services.generation_queue.registry import ExecutorRegistry
 from services.features.video import (
     AUDIO_TO_VIDEO_FEATURE,
@@ -223,6 +224,7 @@ class QueuedGenerationHandler:
         derive_local_a2v: LocalA2VDeriver,
         queue_control: QueueControl | None = None,
         *,
+        queue_pause: QueuePause | None = None,
         config: "RuntimeConfig | None" = None,
         lora_catalog_provider: LoraCatalogProvider | None = None,
         state: AppState | None = None,
@@ -253,6 +255,8 @@ class QueuedGenerationHandler:
         self._queue_control = (
             NoOpQueueControl() if queue_control is None else queue_control
         )
+        # The runner of the local lane reads the same object.
+        self._queue_pause = QueuePause() if queue_pause is None else queue_pause
         # LoRA-recipe create needs the models dir, the catalog, and HF-auth state to
         # resolve a catalog id to an installed path and to gate typed misses before
         # enqueue. Optional so tests that only exercise the plain t2v/i2v create paths
@@ -463,6 +467,8 @@ class QueuedGenerationHandler:
             contract_version=req.contract_version,
             analytics_client=analytics_client,
             generation_id=generation_id,
+            # The user waits for the image in an open window, and closing it cancels the job.
+            ahead_of_other_features=True,
         )
 
     def create_lora_recipe(
@@ -1227,6 +1233,7 @@ class QueuedGenerationHandler:
         generation_id: str | None = None,
         risk: GenerationRisk | None = None,
         pass_shape: PassShape | None = None,
+        ahead_of_other_features: bool = False,
     ) -> Generation:
         try:
             self._executor_registry.validate_params(
@@ -1260,6 +1267,7 @@ class QueuedGenerationHandler:
                 contract_version=contract_version,
                 generation_id=generation_id,
                 lane=self._executor_registry.lane_for(feature, spec),
+                ahead_of_other_features=ahead_of_other_features,
             )
         except UnavailableError as exc:
             raise HTTPError(503, "STORE_UNAVAILABLE") from exc
@@ -1271,6 +1279,10 @@ class QueuedGenerationHandler:
         return _generation_to_api(record)
 
     def retry_generation(self, generation_id: str) -> Generation:
+        # "Run now" was for the failed attempt. The retry waits for Resume like other jobs. This
+        # comes before the job is queued again, and a refused retry of a queued job keeps it.
+        if self.get_generation(generation_id).status == "failed":
+            self._queue_pause.withdraw_run_now(generation_id)
         try:
             record = self._db.retry_generation(
                 generation_id, lane=self._lane_for_stored(generation_id)
@@ -1332,8 +1344,11 @@ class QueuedGenerationHandler:
             for entry in entries
             if entry.generation.status in {"running", "cancelling"}
         ]
+        run_now_ids = self._queue_pause.startable_ids() or ()
         queued = [
-            self._queue_entry(entry, None)
+            self._queue_entry(
+                entry, None, runs_during_pause=entry.generation.id in run_now_ids
+            )
             for entry in entries
             if entry.generation.status == "queued"
         ]
@@ -1344,7 +1359,29 @@ class QueuedGenerationHandler:
             done=[self._queue_entry(entry, None) for entry in done],
             failed=[self._queue_entry(entry, None) for entry in failed],
             unseen_ids=unseen_ids,
+            paused=self._queue_pause.is_paused(),
         )
+
+    def pause_queue(self) -> QueueSnapshot:
+        """Start no queued job on the local lane until resume.
+
+        A running job still finishes. A job on a provider lane still starts.
+        """
+        self._queue_pause.set_paused(True)
+        return self.get_queue_snapshot()
+
+    def resume_queue(self) -> QueueSnapshot:
+        self._queue_pause.set_paused(False)
+        self._queue_control.wake()
+        return self.get_queue_snapshot()
+
+    def run_queued_now(self, generation_id: str) -> QueueSnapshot:
+        """Start this queued job during a pause. The pause still holds the other jobs."""
+        if self.get_generation(generation_id).status != "queued":
+            raise HTTPError(409, "INVALID_GENERATION_STATUS")
+        self._queue_pause.run_now(generation_id)
+        self._queue_control.wake()
+        return self.get_queue_snapshot()
 
     def remember_finished(self, generation_id: str) -> None:
         try:
@@ -1361,6 +1398,9 @@ class QueuedGenerationHandler:
         self._finished.remember(
             QueueGenerationRecord(generation=record, input_assets=assets)
         )
+
+    def forget_deleted_asset(self, asset_id: str) -> None:
+        self._finished.drop_output(asset_id)
 
     def mark_done_seen(self, generation_id: str) -> QueueSnapshot:
         if not self._finished.mark_seen(generation_id):
@@ -1416,6 +1456,7 @@ class QueuedGenerationHandler:
         *,
         cancellable: bool = True,
         api_status: ApiActivityStatus | None = None,
+        runs_during_pause: bool = False,
     ) -> QueueEntry:
         return QueueEntry(
             generation=_generation_to_api(entry.generation),
@@ -1426,6 +1467,7 @@ class QueuedGenerationHandler:
             progress=progress,
             cancellable=cancellable,
             api_status=api_status,
+            runs_during_pause=runs_during_pause,
         )
 
     def list_generations(self, feature: str | None = None, *, limit: int | None = None) -> list[Generation]:

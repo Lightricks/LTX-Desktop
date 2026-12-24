@@ -9,8 +9,8 @@ import { type ReactNode, useState } from "react";
 
 import type { EnhanceProvider } from "@/hooks/use-prompt-enhancer-provider";
 import {
-  ENHANCE_PROVIDER_MENU_OPTIONS,
   ENHANCE_VIA_MENU_TITLE,
+  enhanceProviderMenuOptions,
 } from "@/lib/enhance-ui-copy";
 
 import styles from "./EnhanceSplitButton.module.scss";
@@ -45,6 +45,8 @@ type EnhanceSplitButtonProps = {
   provider?: EnhanceProvider;
   onProviderChange?: (provider: EnhanceProvider) => void;
   showProviderMenu?: boolean;
+  /** The rows of the provider menu. Without it: Gemini and Local (Gemma). */
+  providerOptions?: ReadonlyArray<{ value: EnhanceProvider; label: string }>;
 };
 
 export function EnhanceSplitButton({
@@ -59,7 +61,12 @@ export function EnhanceSplitButton({
   provider = "api",
   onProviderChange,
   showProviderMenu = false,
+  providerOptions = enhanceProviderMenuOptions(false),
 }: EnhanceSplitButtonProps) {
+  const pickProvider = (value: string) => {
+    const picked = providerOptions.find((option) => option.value === value);
+    if (picked) onProviderChange?.(picked.value);
+  };
   const menuEnabled = showProviderMenu && onProviderChange != null;
   const rootElement = useThemeRootElement();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -89,8 +96,8 @@ export function EnhanceSplitButton({
               <SettingsDropdown
                 title={ENHANCE_VIA_MENU_TITLE}
                 value={provider}
-                onChange={(value) => onProviderChange(value === "api" ? "api" : "local")}
-                options={[...ENHANCE_PROVIDER_MENU_OPTIONS]}
+                onChange={pickProvider}
+                options={[...providerOptions]}
                 showSelectedIndicator={false}
                 trigger={
                   <ChevronUp
@@ -134,10 +141,10 @@ export function EnhanceSplitButton({
             minWidth={FORM_MENU_MIN_WIDTH}
             isOpen={isPickerOpen}
             onOpenChange={setIsPickerOpen}
-            onValueChange={(value) => onProviderChange(value === "api" ? "api" : "local")}
+            onValueChange={pickProvider}
             portalContainer={rootElement}
             contentProps={FORM_PICKER_CONTENT_PROPS}
-            options={ENHANCE_PROVIDER_MENU_OPTIONS.map((option) => ({
+            options={providerOptions.map((option) => ({
               value: option.value,
               label: option.label,
               render: (

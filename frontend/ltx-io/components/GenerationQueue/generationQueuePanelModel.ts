@@ -36,6 +36,24 @@ export function orderedQueueInputAssets(
   return ordered;
 }
 
+/**
+ * The thumbnail of a queue row. A finished image generation shows its result, because it often
+ * has no input. All other rows show an input: an image first, then a video, then audio.
+ */
+export function queuePreviewAsset(
+  entry: Pick<ExploreQueueEntry, "generation" | "input_assets">,
+): ExploreAsset | null {
+  const result = entry.generation.outputs[0];
+  if (entry.generation.status === "succeeded" && result?.media_kind === "image") return result;
+  const inputs = orderedQueueInputAssets(entry);
+  return (
+    inputs.find((asset) => asset.media_kind === "image") ??
+    inputs.find((asset) => asset.media_kind === "video") ??
+    inputs[0] ??
+    null
+  );
+}
+
 export type QueueEntryLike = {
   generation: {
     id: string;
@@ -56,6 +74,91 @@ export function getQueuePanelState<T extends QueueEntryLike>(
     queuedCancelDisabled: cancelRequestPending,
     sortableIds: snapshot.queued.map((entry) => entry.generation.id),
     sortingDisabled: options?.isReordering === true,
+  };
+}
+
+type QueuePauseEntry = { generation: { lane?: string | null }; runs_during_pause?: boolean };
+
+type QueuePauseState = {
+  active: readonly QueuePauseEntry[];
+  queued: readonly QueuePauseEntry[];
+  paused: boolean;
+};
+
+/** A pause holds only the local GPU jobs. A provider job (fal) starts as usual. */
+function pausableCount(entries: readonly QueuePauseEntry[]): number {
+  return entries.filter((entry) => queueLaneLabel(entry.generation.lane) == null).length;
+}
+
+/** The text of the app-wide reminder. Null while the queue is not paused. */
+export function queuePausedBannerText(snapshot: QueuePauseState | undefined): string | null {
+  if (snapshot == null || !snapshot.paused) return null;
+  const waiting = pausableCount(snapshot.queued.filter((entry) => !entry.runs_during_pause));
+  // Do not promise that each new generation waits: Gen Space does not use the queue.
+  if (waiting === 0) return "Queue paused. No generations are waiting.";
+  return waiting === 1
+    ? "Queue paused. 1 generation is waiting."
+    : `Queue paused. ${waiting} generations are waiting.`;
+}
+
+type QueueWaitGeneration = { id?: string; status?: string; lane?: string | null };
+
+type QueueWaitSnapshot = {
+  paused?: boolean;
+  active?: readonly { generation: QueueWaitGeneration }[];
+  queued?: readonly { generation: QueueWaitGeneration; runs_during_pause?: boolean }[];
+};
+
+/** The status of a generation has its own poll, so it can still say "queued" after the start. */
+function hasStarted(generation: QueueWaitGeneration, snapshot: QueueWaitSnapshot | undefined) {
+  return snapshot?.active?.some((entry) => entry.generation.id === generation.id) === true;
+}
+
+/** Whether this generation waits because of the pause, and not only for its turn. */
+export function isHeldByQueuePause(
+  generation: QueueWaitGeneration | undefined,
+  snapshot: QueueWaitSnapshot | undefined,
+): boolean {
+  return (
+    snapshot?.paused === true &&
+    generation?.status === "queued" &&
+    queueLaneLabel(generation.lane) == null &&
+    !hasStarted(generation, snapshot) &&
+    !snapshot.queued?.some(
+      (entry) => entry.generation.id === generation.id && entry.runs_during_pause === true,
+    )
+  );
+}
+
+/** Whether this generation starts next on its lane. A job that the pause holds does not block it. */
+export function isNextInQueue(
+  generation: QueueWaitGeneration | undefined,
+  snapshot: QueueWaitSnapshot | undefined,
+): boolean {
+  if (generation == null) return false;
+  if (hasStarted(generation, snapshot)) return true;
+  const lane = queueLaneLabel(generation.lane);
+  const first = snapshot?.queued?.find(
+    (entry) =>
+      queueLaneLabel(entry.generation.lane) === lane &&
+      !isHeldByQueuePause(entry.generation, snapshot),
+  );
+  return first !== undefined && first.generation.id === generation.id;
+}
+
+/** What the Queue section header shows for the pause state. */
+export function getQueuePauseView(snapshot: QueuePauseState) {
+  const { active, paused } = snapshot;
+  const running = pausableCount(active);
+  return {
+    actionLabel: paused ? "Resume" : "Pause",
+    statusLabel: !paused
+      ? null
+      : running === 0
+        ? "Paused"
+        : running === 1
+          ? "Paused after the current generation"
+          : "Paused after the current generations",
   };
 }
 

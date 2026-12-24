@@ -432,8 +432,8 @@ export function useGeneration({ analyticsSurface = 'genspace' }: UseGenerationOp
       window.dispatchEvent(new CustomEvent('open-api-gateway', {
         detail: {
           requiredKeys: ['fal'],
-          title: 'Connect FAL AI',
-          description: `FAL AI is required for ${isEditing ? 'editing' : 'generating'} images with Z Image Turbo when API generations are enabled.`,
+          title: 'Connect fal',
+          description: `A fal API key is required for ${isEditing ? 'editing' : 'generating'} images with Z Image Turbo when API generations are enabled.`,
           blocking: false,
         },
       }))

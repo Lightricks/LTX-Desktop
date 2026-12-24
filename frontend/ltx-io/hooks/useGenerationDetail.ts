@@ -5,7 +5,10 @@ import type { Generation } from "../lib/resultsFeedModel";
 import { isInFlightGeneration } from "../lib/resultsFeedModel";
 import { unwrapApiResult } from "../lib/unwrapApiResult";
 import { useExploreRuntime } from "../runtime/ExploreRuntime";
-import { GENERATION_POLLING_QUERY_OPTIONS } from "../runtime/generationPollingPolicy";
+import {
+  GENERATION_POLLING_QUERY_OPTIONS,
+  type PollErrorState,
+} from "../runtime/generationPollingPolicy";
 import { generationQueryKeys } from "./generationQueryKeys";
 import { useInvalidateAssetsOnSucceededSnapshot } from "./useInvalidateAssetsOnGenerationSuccess";
 
@@ -21,10 +24,10 @@ export function useGenerationDetails(
       queryFn: async () => unwrapApiResult(await api.getGeneration(generationId as string)),
       ...GENERATION_POLLING_QUERY_OPTIONS,
       refetchInterval: (current: {
-        state: { error: unknown; fetchFailureCount: number; data: Generation | undefined };
+        state: PollErrorState & { data: Generation | undefined };
       }) => {
         if (current.state.error) {
-          return generationPolling.errorBackoffMs(current.state.fetchFailureCount);
+          return generationPolling.errorBackoffMs(current.state);
         }
         const data = current.state.data;
         return data && !isInFlightGeneration(data)

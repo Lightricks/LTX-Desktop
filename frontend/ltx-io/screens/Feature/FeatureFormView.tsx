@@ -113,6 +113,17 @@ export type FeatureFormPresentationAdapter<
   }) => ReactNode;
   /** A textarea the user cannot edit for now, such as while an action rewrites it. */
   isTextareaReadOnly?: (fieldId: string) => boolean;
+  /** In place of a textarea's box, such as an editor that shows tokens in the text; null keeps it. */
+  renderTextarea?: (input: {
+    fieldId: string;
+    label: string;
+    values: FeatureValues<TSchema>;
+    value: string;
+    setText: (text: string) => void;
+    readOnly: boolean;
+    placeholder?: string;
+    className: string;
+  }) => ReactNode;
 };
 
 export type VideoAssetRangeBinding<TSchema extends FeatureFieldSchema> = {
@@ -176,6 +187,7 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
   enhanceProvider = "local",
   canToggleEnhanceProvider = false,
   onEnhanceProviderChange,
+  enhanceProviderOptions,
   canGenerate,
   isUnavailable,
   isCreating,
@@ -216,6 +228,7 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
   enhanceProvider?: EnhanceProvider;
   canToggleEnhanceProvider?: boolean;
   onEnhanceProviderChange?: (provider: EnhanceProvider) => void;
+  enhanceProviderOptions?: ReadonlyArray<{ value: EnhanceProvider; label: string }>;
   canGenerate: boolean;
   isUnavailable: boolean;
   isCreating: boolean;
@@ -308,6 +321,18 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                         const field = group.field;
                         const issue = fieldIssue(field.id);
                         const readOnly = presentation?.isTextareaReadOnly?.(field.id) ?? false;
+                        const setText = (text: string) =>
+                          onFieldChange(
+                            createFeatureFieldChange<TSchema, TextareaFieldKey<TSchema>>({
+                              kind: "textarea",
+                              fieldId: field.id,
+                              dataKey: field.dataKey,
+                              value: text,
+                            }),
+                          );
+                        const textareaClassName = field.compact
+                          ? `${styles.textarea} ${styles.negativePromptTextarea}`
+                          : styles.textarea;
                         return (
                           <section
                             key={field.id}
@@ -351,60 +376,37 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                       caret: next.caret,
                                     };
                                   }
-                                  onFieldChange(
-                                    createFeatureFieldChange<TSchema, TextareaFieldKey<TSchema>>({
-                                      kind: "textarea",
-                                      fieldId: field.id,
-                                      dataKey: field.dataKey,
-                                      value: next.text,
-                                    }),
-                                  );
+                                  setText(next.text);
                                 },
                               })}
                               {field.helpText ? <PinnedFieldHelp helpText={field.helpText} /> : null}
-                              <textarea
-                                ref={(element) => {
-                                  if (element) textareaRefs.current.set(field.id, element);
-                                  else textareaRefs.current.delete(field.id);
-                                }}
-                                className={
-                                  field.compact
-                                    ? `${styles.textarea} ${styles.negativePromptTextarea}`
-                                    : styles.textarea
-                                }
-                                value={String(values[field.dataKey] ?? "")}
-                                placeholder={field.placeholder}
-                                disabled={field.disabledReason != null}
-                                readOnly={readOnly}
-                                onChange={(event) =>
-                                  onFieldChange(
-                                    createFeatureFieldChange<
-                                      TSchema,
-                                      TextareaFieldKey<TSchema>
-                                    >({
-                                      kind: "textarea",
-                                      fieldId: field.id,
-                                      dataKey: field.dataKey,
-                                      value: event.currentTarget.value,
-                                    }),
-                                  )
-                                }
-                              />
+                              {presentation?.renderTextarea?.({
+                                fieldId: field.id,
+                                label: field.label,
+                                values,
+                                value: String(values[field.dataKey] ?? ""),
+                                setText,
+                                readOnly: readOnly || field.disabledReason != null,
+                                placeholder: field.placeholder,
+                                className: textareaClassName,
+                              }) ?? (
+                                <textarea
+                                  ref={(element) => {
+                                    if (element) textareaRefs.current.set(field.id, element);
+                                    else textareaRefs.current.delete(field.id);
+                                  }}
+                                  className={textareaClassName}
+                                  value={String(values[field.dataKey] ?? "")}
+                                  placeholder={field.placeholder}
+                                  disabled={field.disabledReason != null}
+                                  readOnly={readOnly}
+                                  onChange={(event) => setText(event.currentTarget.value)}
+                                />
+                              )}
                               {presentation?.textareaAccessory?.({
                                 fieldId: field.id,
                                 values,
-                                setText: (text) =>
-                                  onFieldChange(
-                                    createFeatureFieldChange<
-                                      TSchema,
-                                      TextareaFieldKey<TSchema>
-                                    >({
-                                      kind: "textarea",
-                                      fieldId: field.id,
-                                      dataKey: field.dataKey,
-                                      value: text,
-                                    }),
-                                  ),
+                                setText,
                               })}
                               {issue ? (
                                 <span
@@ -437,6 +439,7 @@ export function FeatureFormView<TSchema extends FeatureFieldSchema>({
                                         ? onEnhanceProviderChange
                                         : undefined
                                     }
+                                    providerOptions={enhanceProviderOptions}
                                   />
                                   {enhanceError ? (
                                     <span className={styles.fieldError} role="alert">

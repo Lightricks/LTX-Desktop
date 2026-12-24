@@ -55,10 +55,12 @@ def route_ic_lora_generate(
     duration = req.control_values.get("duration")
     if isinstance(duration, int):
         metadata["duration_sec"] = duration
-    metadata["prompt_provenance"] = handler.prompt_enhancement.preview_prompt_provenance(
-        req.prompt,
-        provenance=req.prompt_provenance,
-        explore_generation=False,
+    metadata.update(
+        handler.prompt_enhancement.preview_prompt_analytics(
+            req.prompt,
+            provenance=req.prompt_provenance,
+            explore_generation=False,
+        )
     )
     if req.ic_lora_id is not None:
         metadata["lora_catalog_ids"] = [req.ic_lora_id]

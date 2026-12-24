@@ -570,6 +570,7 @@ function PromptBar({
   onEnhancePrompt,
   enhanceProvider,
   onEnhanceProviderChange,
+  enhanceProviderOptions,
   canUndoPrompt,
   onUndoPrompt,
   canRedoPrompt,
@@ -648,8 +649,9 @@ function PromptBar({
   // The dropdown is only rendered when this is passed — the parent omits it when local
   // Enhance isn't available (the button is already API-only). API stays listed even without
   // a Gemini key so picking it can open Settings.
-  enhanceProvider?: 'local' | 'api'
-  onEnhanceProviderChange?: (provider: 'local' | 'api') => void
+  enhanceProvider?: EnhanceProvider
+  onEnhanceProviderChange?: (provider: EnhanceProvider) => void
+  enhanceProviderOptions?: ReadonlyArray<{ value: EnhanceProvider; label: string }>
   canUndoPrompt?: boolean
   onUndoPrompt?: () => void
   canRedoPrompt?: boolean
@@ -1376,6 +1378,7 @@ function PromptBar({
               showProviderMenu={onEnhanceProviderChange != null}
               provider={enhanceProvider ?? 'api'}
               onProviderChange={onEnhanceProviderChange}
+              providerOptions={enhanceProviderOptions}
             />
           </>
         )}
@@ -1591,6 +1594,7 @@ export function GenSpace() {
     hasGeminiApiKey,
     provider: enhanceProvider,
     canToggleProvider: canToggleEnhanceProvider,
+    providerOptions: enhanceProviderOptions,
     setProviderPreference: setEnhanceProviderPref,
   } = usePromptEnhancerProvider(enhanceAvailableForMode)
   const isCustomIcLoraEnabled = useCustomIcLoraEnabled()
@@ -2662,7 +2666,7 @@ export function GenSpace() {
     // (see the mount effect below) instead of silently losing the result. Gemini enhance does
     // not use the generation slot, so there is nothing to reconnect to. The marker is also the
     // one a running generation uses, and Gemini enhance can run beside that generation.
-    const usesGenerationSlot = enhanceProvider === 'local'
+    const usesGenerationSlot = enhanceProvider !== 'api'
     if (usesGenerationSlot) {
       await writeRecoveryContext({ prompt: sourcePrompt, genType: 'enhance' })
     }
@@ -3627,6 +3631,7 @@ export function GenSpace() {
                 enhanceBlockedByMissingGeminiKey={enhanceBlockedByMissingGeminiKey}
                 enhanceProvider={enhanceProvider}
                 onEnhanceProviderChange={canToggleEnhanceProvider ? handleEnhanceProviderChange : undefined}
+                enhanceProviderOptions={enhanceProviderOptions}
                 isEnhancingPrompt={isEnhancingPrompt}
                 enhancePromptError={enhancePromptError}
                 onEnhancePrompt={handleEnhancePrompt}

@@ -1,5 +1,4 @@
 import {
-  defaultRangeExtractor,
   measureElement as measureRowElement,
   useVirtualizer,
   type Range,
@@ -12,6 +11,8 @@ import {
   type RefObject,
 } from "react";
 
+import { fullscreenOrPendingElement } from "../../../lib/fullscreenRequest";
+import { keepRowsMounted } from "./keepRowsMounted";
 import { createRowHeightEstimator } from "./rowHeightEstimator";
 import { getScrollParent } from "./useResultsFeedScroll";
 
@@ -19,14 +20,10 @@ const OVERSCAN_ROWS = 3;
 
 type FeedLayout = { width: number; gap: number; scrollMargin: number };
 
-/**
- * The newest row stays mounted when it is far off screen. The scroll-up button and the
- * follow-newest pin read its position, and a mounted row keeps that position valid.
- */
-function keepNewestMounted(range: Range): number[] {
-  const indexes = defaultRangeExtractor(range);
-  if (range.count === 0 || indexes[0] === 0) return indexes;
-  return [0, ...indexes];
+/** The generation whose video is in (or is entering) fullscreen, if it is in a feed row. */
+function fullscreenGenerationId(): string | undefined {
+  return fullscreenOrPendingElement()?.closest<HTMLElement>("[data-generation-id]")?.dataset
+    .generationId;
 }
 
 /** Distance from the top of the scroller content to the top of the list. */
@@ -129,6 +126,23 @@ export function useResultsFeedVirtualizer({
     [generationIds],
   );
 
+  // The newest row: the scroll-up button and the follow-newest pin read its position, and a
+  // mounted row keeps that position valid.
+  //
+  // The fullscreen row: fullscreen makes the window wider, so every row gets taller and the
+  // same scroll position shows much earlier rows. Without this, the feed removes the row that
+  // is in fullscreen, and the browser then stops the fullscreen.
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const fullscreenId = fullscreenGenerationId();
+      return keepRowsMounted(range, [
+        0,
+        fullscreenId == null ? -1 : generationIds.indexOf(fullscreenId),
+      ]);
+    },
+    [generationIds],
+  );
+
   const virtualizer = useVirtualizer({
     count: generationIds.length,
     getScrollElement: () => scrollElement,
@@ -143,7 +157,7 @@ export function useResultsFeedVirtualizer({
     overscan: OVERSCAN_ROWS,
     gap: layout.gap,
     scrollMargin: layout.scrollMargin,
-    rangeExtractor: keepNewestMounted,
+    rangeExtractor,
   });
 
   // A new width changes every row height, because the video frame scales with the width.

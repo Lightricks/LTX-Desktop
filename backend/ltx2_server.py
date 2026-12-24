@@ -41,6 +41,17 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 if sys.platform == "darwin":
     os.environ.setdefault("MPS_SDPA_SKIP_CALIBRATION", "1")
 
+# Before any ltx-core import. ltx-core imports colour-science, which imports matplotlib.
+# With no font cache, matplotlib runs system_profiler, and crashes the backend at startup
+# when macOS returns a font record without `_items`
+# (https://github.com/Lightricks/LTX-Desktop/issues/218). The backend draws no plots, so
+# skip the system fonts (needs matplotlib>=3.11, uv.lock has it). Set both variables or
+# neither: the short font list must not land in ~/.matplotlib, which other Python programs
+# share. Remove once uv.lock has matplotlib>=3.11.3 (matplotlib/matplotlib#32453).
+if sys.platform == "darwin" and (_mpl_data_dir := os.environ.get("LTX_APP_DATA_DIR")):
+    os.environ.setdefault("MPL_IGNORE_SYSTEM_FONTS", "1")
+    os.environ["MPLCONFIGDIR"] = os.path.join(_mpl_data_dir, "matplotlib")
+
 import torch
 
 # macOS: stage mps-sdpa's prebuilt zero-copy attention extension cache before mps-sdpa

@@ -69,14 +69,14 @@ export function LegacySettingsSection({
         <SettingsSubsection
           showDivider
           title="Image generation"
-          description="When enabled, legacy image tools prefer the FAL API if a key is configured."
+          description="When enabled, legacy image tools prefer the fal API if a key is configured."
           descriptionClassName={contentStyles.apiKeysDescriptionLine}
           descriptionSize="sm"
         >
           <SettingToggle
             rowLayout="preference"
-            title="Generate with FAL API"
-            description="Cloud image generation and editing via FAL."
+            title="Generate with fal API"
+            description="Cloud image generation and editing via fal."
             enabled={settings.userPrefersFalApiImageGenerations}
             onToggle={() => {
               if (!settings.hasFalApiKey) {
@@ -92,7 +92,7 @@ export function LegacySettingsSection({
           />
           {!settings.hasFalApiKey && settings.userPrefersFalApiImageGenerations ? (
             <SettingsHint variant="warning">
-              Add a FAL API key on the API Keys tab.
+              Add a fal API key on the API Keys tab.
             </SettingsHint>
           ) : null}
         </SettingsSubsection>

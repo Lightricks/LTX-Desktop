@@ -66,9 +66,10 @@ The Remote server exposes only the Explore surface:
   HMAC-signed URL (`bytes_url` on the asset DTO).
 - `GET`/`HEAD /api/assets/{id}/thumbnail/bytes` — same, via `thumbnail_url`.
 - `GET /api/prompt-enhancer` — whether Gemini and/or local Enhance are
-  available, plus `defaultProvider` (Gemini if a Desktop key is stored,
-  otherwise local Gemma when downloaded). Does not return API keys or
-  filesystem paths.
+  available (`localEnhancementSupported` for Gemma, `qwenEnhancementSupported`
+  for the assistant's Qwen), plus `defaultProvider` (Gemini if a Desktop key is
+  stored, otherwise the local model the Desktop setting picks, `local` for Gemma
+  or `qwen`). Does not return API keys or filesystem paths.
 - `POST /api/generations/text-to-image` — queued Z-Image Turbo image, on the same
   queue and `/api/generations` list, get, retry, cancel, and delete as video.
   Body `provider` is `local` or `fal`; omit it to follow the Desktop setting. The
@@ -80,8 +81,9 @@ The Remote server exposes only the Explore surface:
   text-to-image prompt and takes no image asset ids. Image frames and the source
   video (`videoAssetId`, with `icLoraId` for an IC-LoRA) are asset ids, never
   paths. A video can stand in for the prompt. A Retake also sends `replacedWindow`
-  (`start`, `end` in seconds), so the stills come from around the part it replaces. Body `provider` is `local` or `api`; omit it to use
-  `defaultProvider`. Explicit `api` without a key returns
+  (`start`, `end` in seconds), so the stills come from around the part it replaces. Body `provider` is `local` (Gemma), `qwen`, or `api`; omit it to use
+  `defaultProvider`. `qwen` without Qwen downloaded returns
+  `LOCAL_QWEN_NOT_AVAILABLE`. Explicit `api` without a key returns
   `GEMINI_API_KEY_MISSING` (no silent fallback to Gemma). The Enhance button
   follows the Desktop Auto-Enhance setting (hidden when auto-enhance is on).
 - `GET`/`PATCH /api/feature-flags` — the dev feature flags shared with Desktop

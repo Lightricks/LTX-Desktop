@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 GenerationEventName = Literal["generate_started", "generate_ended"]
 GenerationOutcome = Literal["succeeded", "failed", "cancelled"]
 PromptProvenanceLabel = Literal["raw", "manually-enhanced", "auto-enhanced"]
+# Who rewrote an auto-enhanced prompt: a local model, Gemini, the LTX API, or fal's expansion.
+LocalEnhancerName = Literal["gemma", "qwen"]
+PromptEnhancerName = Literal["gemma", "qwen", "gemini", "ltx-api", "fal"]
 _HOME_QUEUE_KIND = "video"
 _HOME_QUEUE_EXECUTION = "local"
 # Queued Home Retake and Extend share VideoEditExecutor. It rewrites their prompt in the app
@@ -60,11 +63,14 @@ class QueuedEnhancement:
         use_local_encoding: bool,
         local_enhancer_available: bool = False,
         gemini_video_enhance: bool = False,
+        local_enhancer: LocalEnhancerName | None = None,
     ) -> None:
         self.explore_auto_enhance_prompts = explore_auto_enhance_prompts
         self.prompt_enhancer_enabled = prompt_enhancer_enabled
         self.use_local_encoding = use_local_encoding
-        self.local_enhancer_available = local_enhancer_available
+        # Which local model an automatic rewrite would run on, when one is downloaded.
+        self.local_enhancer: LocalEnhancerName | None = local_enhancer
+        self.local_enhancer_available = local_enhancer_available or local_enhancer is not None
         # Gemini will rewrite a job's source video (explicit provider choice plus a key).
         self.gemini_video_enhance = gemini_video_enhance
 
@@ -81,6 +87,15 @@ def prompt_provenance_label(
     if enhanced_locally or enhance_via_api:
         return "auto-enhanced"
     return "raw"
+
+
+def prompt_enhancer_details(
+    label: PromptProvenanceLabel | None, enhancer: PromptEnhancerName | None
+) -> dict[str, JSONValue]:
+    """The enhancer of an auto-enhanced run, and whether it ran on this machine."""
+    if label != "auto-enhanced" or enhancer is None:
+        return {}
+    return {"prompt_enhancer": enhancer, "prompt_enhancer_local": enhancer in ("gemma", "qwen")}
 
 
 def unenhanced_prompt_provenance(provenance: str) -> PromptProvenanceLabel:
@@ -173,13 +188,21 @@ def queued_prompt_provenance(
     generation: GenerationRecord,
     enhancement: QueuedEnhancement,
 ) -> str | None:
+    return queued_prompt_enhancement(generation, enhancement)[0]
+
+
+def queued_prompt_enhancement(
+    generation: GenerationRecord,
+    enhancement: QueuedEnhancement,
+) -> tuple[PromptProvenanceLabel | None, PromptEnhancerName | None]:
+    """The provenance label of a queued run, and who rewrites its prompt when it is auto-enhanced."""
     params = generation.spec.get("params")
     if not isinstance(params, dict):
-        return None
+        return None, None
     provenance = _stored_provenance(params.get("promptProvenance"))
     recipe = get_ic_lora_recipe(generation.feature)
     if recipe is not None and ic_lora_skips_prompt_enhancement(recipe.catalog_id):
-        return unenhanced_prompt_provenance(provenance)
+        return unenhanced_prompt_provenance(provenance), None
     prompt = params.get("prompt")
     prompt_text = prompt if isinstance(prompt, str) else ""
     if generation.feature == TEXT_TO_IMAGE_FEATURE:
@@ -195,11 +218,18 @@ def queued_prompt_provenance(
             and enhancer_exists
             and bool(prompt_text.strip())
         )
+        # The same order the image job tries: local, then Gemini, then fal's expansion.
+        image_enhancer: PromptEnhancerName = (
+            enhancement.local_enhancer
+            if enhancement.local_enhancer is not None
+            else "gemini" if enhancement.gemini_video_enhance else "fal"
+        )
         return prompt_provenance_label(
             provenance,
             enhanced_locally=provenance == "typed" and rewrites,
             enhance_via_api=False,
-        )
+        ), image_enhancer
+    gemini_media = enhancement.gemini_video_enhance and _has_source_media(generation)
     resolved = resolution_for_provenance(
         provenance,
         prompt=prompt_text,
@@ -208,19 +238,23 @@ def queued_prompt_provenance(
         use_local_encoding=enhancement.use_local_encoding,
         prompt_enhancer_enabled=enhancement.prompt_enhancer_enabled,
         local_enhancer_available=enhancement.local_enhancer_available,
-        gemini_video_enhance=enhancement.gemini_video_enhance and _has_source_media(generation),
+        gemini_video_enhance=gemini_media,
         enhance_blank_prompt=_is_video_edit(generation.feature),
     )
     if resolved is None:
-        return prompt_provenance_label(provenance, enhanced_locally=True, enhance_via_api=False)
+        label = prompt_provenance_label(provenance, enhanced_locally=True, enhance_via_api=False)
+        in_app: PromptEnhancerName | None = "gemini" if gemini_media else enhancement.local_enhancer
+        return label, in_app
     enhance_via_api, enhanced_locally, skip_recipe_wrap = resolved
     if _clears_api_enhance(generation.feature) and not skip_recipe_wrap:
         enhance_via_api = False
-    return prompt_provenance_label(
+    label = prompt_provenance_label(
         provenance,
         enhanced_locally=enhanced_locally,
         enhance_via_api=enhance_via_api,
     )
+    enhancer: PromptEnhancerName | None = "ltx-api" if enhance_via_api else enhancement.local_enhancer
+    return label, enhancer
 
 
 def pixel_resolution(width: int, height: int) -> str:
@@ -339,9 +373,10 @@ def queued_generation_details(
         if has_custom_lora:
             details["has_custom_lora"] = True
     if enhancement is not None:
-        provenance = queued_prompt_provenance(generation, enhancement)
+        provenance, enhancer = queued_prompt_enhancement(generation, enhancement)
         if provenance is not None:
             details["prompt_provenance"] = provenance
+            details.update(prompt_enhancer_details(provenance, enhancer))
     if hardware is not None:
         gpu_model = hardware.get("gpu_model")
         if gpu_model is not None:

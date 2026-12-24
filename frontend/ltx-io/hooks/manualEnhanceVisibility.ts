@@ -158,11 +158,13 @@ export function lookImageAssetId(input: {
 
 /**
  * The single image an Enhance request captions: the start frame of Image-to-Video, Audio-to-Video,
- * Custom LoRA, or a Motion Track recipe, or the look image beside the source video of a video IC-LoRA.
+ * Custom LoRA, a LoRA recipe, or a Motion Track recipe, or the look image beside the source video
+ * of a video IC-LoRA.
  */
 export function enhanceImageAssetId(input: {
   featureId: string;
   isIcLoraRecipe: boolean;
+  isLoraRecipe?: boolean;
   startFrame?: { assetId: string } | null;
   video?: { assetId: string } | null;
   image?: { assetId: string } | null;
@@ -172,11 +174,29 @@ export function enhanceImageAssetId(input: {
     input.featureId === "audio-to-video" ||
     // Only an image-to-video custom LoRA holds a start frame. A text-to-video one clears it.
     input.featureId === CUSTOM_LORA_HOME_FEATURE.id ||
+    // A prompt-only recipe (Cozy Felt) has no start frame, so it sends none.
+    input.isLoraRecipe === true ||
     isIcLoraTrackRecipeId(input.featureId)
   ) {
     return input.startFrame?.assetId;
   }
   return lookImageAssetId(input);
+}
+
+/**
+ * The end frame an Enhance request reads: Image to Video's, or a LoRA recipe's (Transition).
+ * The backend refuses an end frame without a start frame, so an end frame alone is not sent.
+ */
+export function enhanceLastImageAssetId(input: {
+  featureId: string;
+  isLoraRecipe: boolean;
+  startFrame?: { assetId: string } | null;
+  endFrame?: { assetId: string } | null;
+}): string | undefined {
+  if (!input.startFrame?.assetId) return undefined;
+  return input.featureId === "image-to-video" || input.isLoraRecipe
+    ? input.endFrame?.assetId
+    : undefined;
 }
 
 /** The media an Enhance request was built from, as the form held it when the request started. */

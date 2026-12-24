@@ -22,7 +22,7 @@ import {
   activeQueueRowDetail,
   activeQueueTitleStatus,
   formatActiveQueueProgress,
-  orderedQueueInputAssets,
+  queuePreviewAsset,
   queueRowBadges,
   resultLocationForFeature,
 } from "./generationQueuePanelModel.ts";
@@ -99,17 +99,6 @@ function QueueDragHandle({
   );
 }
 
-function pickQueuePreviewAsset(
-  assets: ReturnType<typeof orderedQueueInputAssets>,
-) {
-  return (
-    assets.find((asset) => asset.media_kind === "image") ??
-    assets.find((asset) => asset.media_kind === "video") ??
-    assets[0] ??
-    null
-  );
-}
-
 function openTargetKeyDown(onOpen: () => void) {
   return (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -130,8 +119,7 @@ function QueueRowShell({
   const presentation = generationPresentation(entry.generation);
   const negativePromptLine = useGenerationNegativePrompt(entry.generation);
   const hasPromptRow = presentation.prompt.length > 0 || negativePromptLine != null;
-  const inputAssets = orderedQueueInputAssets(entry);
-  const previewAsset = pickQueuePreviewAsset(inputAssets);
+  const previewAsset = queuePreviewAsset(entry);
   const title = presentation.label;
   // A row on a provider lane says so. Without it, a later row can start first with no visible reason.
   const badges = queueRowBadges(presentation.badges, entry.generation.lane);
@@ -249,7 +237,7 @@ function QueueRowShell({
 function useRowLayoutDataAttrs(entry: ExploreQueueEntry) {
   const presentation = generationPresentation(entry.generation);
   const negativePromptLine = useGenerationNegativePrompt(entry.generation);
-  const previewAsset = pickQueuePreviewAsset(orderedQueueInputAssets(entry));
+  const previewAsset = queuePreviewAsset(entry);
   return {
     "data-has-asset": previewAsset != null ? "" : undefined,
     "data-has-prompt":
